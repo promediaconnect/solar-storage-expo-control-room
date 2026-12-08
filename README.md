@@ -38,6 +38,9 @@ Open `index.html` through any web server (or just deploy it, step 2). With no da
 - **GitHub + Netlify/Vercel (best long-term):** create a GitHub repository, upload these files, then in Netlify/Vercel choose “Import from GitHub”. Every change you push goes live automatically.
 - **GitHub Pages:** repository → Settings → Pages → Deploy from branch `main` / root.
 
+### Private details (not in this public code)
+Bank account no., IBAN, SWIFT, the signature and the company stamp are **not** stored in this repository. After the first login, the admin enters them in **Settings** (bank fields + upload signature & stamp). They are then saved only in your private Supabase database and appear on every invoice, booking form and contract.
+
 ### Step 3 — First login
 1. Open your site → **Create an account**. The **first** account becomes **Admin** (use Areesha’s email).
 2. The admin signs in once — the exhibitors from the three hall plans load automatically.

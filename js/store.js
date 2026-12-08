@@ -24,8 +24,8 @@ const DEFAULT_SETTINGS = {
   email:'info@solarstoragepakistan.com', website:'www.solarstoragepakistan.com',
   signName:'Areesha Shahzad', signTitle:'Head of Marketing',
   pmName:'Hamzah Hameed', pmTitle:'Project Manager', pmPhone:'0321-1290345',
-  bankName:'United Bank Limited (UBL)', accTitle:'Solar & Storage Pakistan', accNo:'0334353691803',
-  iban:'PK91UNIL0109000353691803', swift:'UNILPKKA028',
+  bankName:'', accTitle:'Solar & Storage Pakistan', accNo:'',
+  iban:'', swift:'',   // private: entered by admin in Settings, saved only in your database
   invoiceNext:1005, contractNext:1, boothSqm:9, currency:'PKR',
   invoiceTerms:'Balance payment 2 months before exhibition starts.\nMentioned Price is exclusive of all applicable Govt. Taxes.',
   bookingTerms:'Stall designs must be shared with the Solar & Storage team for approval.\nA copy of the Bank Transfer Slip must be submitted once the payment has been made.\nAll bookings are confirmed only after complete payment is received.\nCancellation charges apply as per event policy.',

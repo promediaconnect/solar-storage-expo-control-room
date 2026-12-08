@@ -1,7 +1,9 @@
 // Document templates (Invoice, Booking Form, Confirmation Letter, Contract) -> A4 HTML -> PDF
 (function(){
 const {esc, num, fmtLong, fmtDMY, parseBooths} = UI;
-const A = { logo:ASSET('assets/logo.png'), sign:ASSET('assets/signature.png'), stamp:ASSET('assets/stamp.png') };
+// Signature & stamp are private: uploaded in Settings (stored in your database), never kept in the code.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const A = { logo:ASSET('assets/logo.png'), sign:BLANK, stamp:BLANK };
 const img = (S,k) => S[k==='sign'?'signature':k] || A[k];
 const n0 = v => Math.round(num(v)).toLocaleString('en-US');
 const lines = t => String(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
