@@ -1,0 +1,194 @@
+// Data layer. DEMO mode = this browser's localStorage. LIVE mode = Supabase (shared online database).
+(function(){
+const cfg = window.APP_CONFIG || {};
+const LIVE = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase);
+const LS_KEY = 'ssp_expo_db_v1';
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id'+Date.now().toString(36)+Math.random().toString(36).slice(2));
+
+const ROLES = {
+  admin:  {label:'Admin', desc:'Everything, users & settings'},
+  expo:   {label:'Expo / Floor plan', desc:'Exhibitors, booths, maps, sponsors'},
+  forms:  {label:'Forms & Accounts', desc:'Invoices, contracts, booking forms, letters'},
+  design: {label:'Design & Video', desc:'Expo branding designs, brand videos'},
+  social: {label:'Social Media', desc:'Social calendar, reveal posts, links & captions'},
+  pending:{label:'Waiting for approval', desc:'No access until an admin assigns a role'}
+};
+
+const DEFAULT_SETTINGS = {
+  id:'settings',
+  eventName:'Solar & Storage Pakistan 2027', eventShort:'Solar & Storage Expo Pakistan',
+  eventDates:'9 · 10 · 11 April 2027', eventStart:'2027-04-09', eventEnd:'2027-04-11',
+  venue:'Lahore Expo Centre, Lahore',
+  orgName:'Solar and Storage, Pakistan', address:'10/E2 Model Town, Lahore 54000, Pakistan',
+  phone1:'+92 303 4191131', phone2:'+92 321 1290345',
+  email:'info@solarstoragepakistan.com', website:'www.solarstoragepakistan.com',
+  signName:'Areesha Shahzad', signTitle:'Head of Marketing',
+  pmName:'Hamzah Hameed', pmTitle:'Project Manager', pmPhone:'0321-1290345',
+  bankName:'United Bank Limited (UBL)', accTitle:'Solar & Storage Pakistan', accNo:'0334353691803',
+  iban:'PK91UNIL0109000353691803', swift:'UNILPKKA028',
+  invoiceNext:1005, contractNext:1, boothSqm:9, currency:'PKR',
+  invoiceTerms:'Balance payment 2 months before exhibition starts.\nMentioned Price is exclusive of all applicable Govt. Taxes.',
+  bookingTerms:'Stall designs must be shared with the Solar & Storage team for approval.\nA copy of the Bank Transfer Slip must be submitted once the payment has been made.\nAll bookings are confirmed only after complete payment is received.\nCancellation charges apply as per event policy.',
+  contractTerms:'The Exhibitor shall pay the balance amount no later than 2 months before the exhibition starts.\nAll prices are exclusive of applicable Government taxes.\nStall designs must be shared with the Solar & Storage team for approval before fabrication.\nA copy of the bank transfer slip must be submitted once each payment is made.\nThe booking is confirmed only after complete payment is received.\nCancellation charges apply as per event policy; advance payments are non-refundable.\nThe Exhibitor shall not sub-let or share the allotted space without written approval.\nThe Exhibitor is responsible for its staff, products and stall during build-up, show days and dismantling.\nThe Organizer may adjust the floor plan for safety or operational reasons with prior notice.',
+  packages:{Title:'PKR 8,000,000 (exclusive)', Platinum:'', Diamond:'USD 10,000', Gold:''},
+  logo:'', signature:'', stamp:'', seeded:false
+};
+
+let mem = {records:{}, users:[]};   // id -> {id,kind,data}
+let listeners = [];
+let sb = null, me = null;
+
+function lsLoad(){ try{ const s = localStorage.getItem(LS_KEY); if(s) mem = JSON.parse(s); }catch(e){} mem.records ||= {}; mem.users ||= []; }
+function lsSave(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(mem)); }catch(e){ console.warn('localStorage full/unavailable', e); window.UI && UI.toast('Could not save in this browser (storage full?)'); } }
+function emit(){ listeners.forEach(f=>{ try{f()}catch(e){console.error(e)} }); }
+
+const Store = {
+  LIVE, ROLES, uid,
+  get me(){ return me; },
+  onChange(f){ listeners.push(f); },
+
+  async init(){
+    if(LIVE){
+      sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+      const { data } = await sb.auth.getSession();
+      if(data.session){ await Store._loadProfile(data.session.user); }
+    } else {
+      lsLoad();
+      if(!mem.users.length){
+        mem.users = [
+          {id:uid(), name:'Areesha Shahzad', email:'areesha@solarstoragepakistan.com', role:'admin', password:'admin123'},
+          {id:uid(), name:'Hamzah Hameed', email:'hamzah@solarstoragepakistan.com', role:'expo', password:'expo123'},
+          {id:uid(), name:'Forms Team', email:'forms@solarstoragepakistan.com', role:'forms', password:'forms123'},
+          {id:uid(), name:'Design Team', email:'design@solarstoragepakistan.com', role:'design', password:'design123'},
+          {id:uid(), name:'Social Media Team', email:'social@solarstoragepakistan.com', role:'social', password:'social123'}
+        ];
+        lsSave();
+      }
+      try{ const sid = sessionStorage.getItem('ssp_me') || localStorage.getItem('ssp_me'); if(sid) me = mem.users.find(u=>u.id===sid) || null; }catch(e){}
+    }
+    if(me) await Store._afterLogin();
+    return me;
+  },
+
+  async _loadProfile(user){
+    const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if(error) throw error;
+    me = data ? {id:user.id, email:user.email, name:data.name || user.email, role:data.role || 'pending'} : {id:user.id,email:user.email,name:user.email,role:'pending'};
+  },
+
+  async _afterLogin(){
+    if(LIVE){
+      if(me.role==='pending') return;
+      const all = []; let from = 0;
+      while(true){
+        const { data, error } = await sb.from('records').select('id,kind,data').range(from, from+999);
+        if(error) throw error; all.push(...data); if(data.length<1000) break; from += 1000;
+      }
+      mem.records = {}; all.forEach(r=> mem.records[r.id] = r);
+      sb.channel('records-live').on('postgres_changes',{event:'*',schema:'public',table:'records'}, p=>{
+        if(p.eventType==='DELETE') delete mem.records[p.old.id];
+        else mem.records[p.new.id] = {id:p.new.id, kind:p.new.kind, data:p.new.data};
+        emit();
+      }).subscribe();
+    }
+    if(!mem.records.settings){ mem.records.settings = {id:'settings',kind:'settings',data:{...DEFAULT_SETTINGS}}; if(me.role==='admin' || !LIVE) await Store._put(mem.records.settings); }
+    const s = Store.settings();
+    if(!s.seeded && !Store.all('brand').length && (me.role==='admin' || !LIVE)) await Store.seed();
+  },
+
+  async seed(){
+    const now = new Date().toISOString();
+    for(const [hall,name,booths,extra] of (window.SEED_BRANDS||[])){
+      const b = Store.newBrand({name, hall, booths, status:'Booked', ...(extra||{})});
+      b.createdAt = now; await Store.save('brand', b, true);
+    }
+    await Store.saveSettings({seeded:true});
+    emit();
+  },
+
+  newBrand(p={}){
+    return Object.assign({id:uid(), name:'', company:'', kind:'Exhibitor', hall:'1', booths:'', sqm:'', sponsor:'None', status:'Booked',
+      contact:'', designation:'', phone:'', email:'', address:'', ntn:'', country:'Pakistan', currency:'PKR', amount:'', received:'',
+      logo:'', notes:'',
+      pipe:{whatsapp:{}, exhibitorPost:{}, finalReveal:{}, brandVideo:{}},
+      design:{brief:{}, designed:{}, approved:{}, printed:{}, installed:{}, fileLink:'', notes:''},
+      video:{raw:{}, edited:{}, approved:{}, posted:{}, rawLink:'', editedLink:'', postedLinks:'', notes:''}
+    }, p);
+  },
+
+  // ---------- auth ----------
+  async login(email, password){
+    if(LIVE){
+      const { data, error } = await sb.auth.signInWithPassword({email, password});
+      if(error) throw error; await Store._loadProfile(data.user);
+    } else {
+      const u = mem.users.find(u=>u.email.toLowerCase()===String(email).toLowerCase().trim());
+      if(!u || u.password!==password) throw new Error('Wrong email or password');
+      me = u; try{ localStorage.setItem('ssp_me', u.id); }catch(e){}
+    }
+    await Store._afterLogin(); return me;
+  },
+  async signup(name, email, password){
+    if(!LIVE) throw new Error('Sign-up works in live mode. In demo mode an admin adds users under Team & Roles.');
+    const { data, error } = await sb.auth.signUp({email, password, options:{data:{name}}});
+    if(error) throw error;
+    if(!data.session) return 'confirm';
+    await Store._loadProfile(data.user); await Store._afterLogin(); return me;
+  },
+  async logout(){
+    if(LIVE) await sb.auth.signOut(); else { try{ localStorage.removeItem('ssp_me'); }catch(e){} }
+    me = null;
+  },
+  async listUsers(){
+    if(LIVE){ const { data, error } = await sb.from('profiles').select('*').order('created_at'); if(error) throw error; return data; }
+    return mem.users;
+  },
+  async saveUser(u){
+    if(LIVE){ const { error } = await sb.from('profiles').update({name:u.name, role:u.role}).eq('id', u.id); if(error) throw error; return; }
+    const i = mem.users.findIndex(x=>x.id===u.id);
+    if(i<0){ if(mem.users.some(x=>x.email.toLowerCase()===u.email.toLowerCase())) throw new Error('That email already exists'); mem.users.push({...u, id:u.id||uid()}); }
+    else mem.users[i] = {...mem.users[i], ...u};
+    if(me && me.id===u.id) me = mem.users.find(x=>x.id===u.id);
+    lsSave();
+  },
+  async deleteUser(id){
+    if(LIVE){ const { error } = await sb.from('profiles').update({role:'pending'}).eq('id', id); if(error) throw error; return; }
+    mem.users = mem.users.filter(u=>u.id!==id); lsSave();
+  },
+
+  // ---------- records ----------
+  all(kind){ return Object.values(mem.records).filter(r=>r.kind===kind).map(r=>r.data); },
+  get(kind,id){ const r = mem.records[id]; return r && r.kind===kind ? r.data : null; },
+  settings(){ return {...DEFAULT_SETTINGS, ...(mem.records.settings?.data||{})}; },
+  async saveSettings(patch){
+    const rec = {id:'settings', kind:'settings', data:{...Store.settings(), ...patch}};
+    mem.records.settings = rec; await Store._put(rec); emit();
+  },
+  async save(kind, obj, silent){
+    obj.id ||= uid(); obj.updatedAt = new Date().toISOString(); obj.updatedBy = me?.name || '';
+    obj.createdAt ||= obj.updatedAt;
+    const rec = {id:obj.id, kind, data:obj}; mem.records[obj.id] = rec;
+    await Store._put(rec); if(!silent) emit(); return obj;
+  },
+  async remove(kind, id){
+    delete mem.records[id];
+    if(LIVE){ const { error } = await sb.from('records').delete().eq('id', id); if(error) throw error; } else lsSave();
+    emit();
+  },
+  async _put(rec){
+    if(LIVE){
+      const { error } = await sb.from('records').upsert({id:rec.id, kind:rec.kind, data:rec.data, updated_at:new Date().toISOString(), updated_by:me?.id});
+      if(error){ console.error(error); window.UI && UI.toast('Save failed: '+error.message); throw error; }
+    } else lsSave();
+  },
+
+  // ---------- backup ----------
+  exportAll(){ return JSON.stringify({exportedAt:new Date().toISOString(), records:Object.values(mem.records)}, null, 1); },
+  async importAll(json){
+    const d = JSON.parse(json); if(!Array.isArray(d.records)) throw new Error('Not a backup file');
+    for(const r of d.records){ mem.records[r.id] = r; await Store._put(r); }
+    emit(); return d.records.length;
+  }
+};
+window.Store = Store;
+})();

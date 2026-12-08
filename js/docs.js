@@ -1,0 +1,189 @@
+// Document templates (Invoice, Booking Form, Confirmation Letter, Contract) -> A4 HTML -> PDF
+(function(){
+const {esc, num, fmtLong, fmtDMY, parseBooths} = UI;
+const A = { logo:ASSET('assets/logo.png'), sign:ASSET('assets/signature.png'), stamp:ASSET('assets/stamp.png') };
+const img = (S,k) => S[k==='sign'?'signature':k] || A[k];
+const n0 = v => Math.round(num(v)).toLocaleString('en-US');
+const lines = t => String(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
+
+const TYPES = {
+  invoice:{label:'Invoice'}, booking:{label:'Booking Form'}, confirmation:{label:'Confirmation Letter'}, contract:{label:'Contract'}
+};
+
+// Default field values from a brand + settings
+function defaults(type, brand, S){
+  const b = brand || {}; const list = parseBooths(b.booths); const sqm = b.sqm || (list.length ? list.length*S.boothSqm : '');
+  const cur = b.currency || 'PKR';
+  const base = {
+    brandId:b.id||'', company:b.company||b.name||'', brandName:b.name||'', sponsor:b.sponsor||'None',
+    booths:b.booths||'', hall: b.hall && b.hall!=='Other' ? String(b.hall).padStart(2,'0') : '', sqm:String(sqm||''),
+    currency:cur, amount:b.amount||'', received:b.received||'', date:UI.today(),
+    contact:b.contact||'', designation:b.designation||'', phone:b.phone||'', email:b.email||'', address:b.address||'', ntn:b.ntn||''
+  };
+  if(type==='invoice') return {...base, number:String(S.invoiceNext), items:[{desc:`Booth no : ${b.booths||''}\nHall-${base.hall} , ${sqm} SQM`, amount:b.amount||''}], terms:S.invoiceTerms, showSponsor:true};
+  if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
+  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
+  if(type==='contract') return {...base, number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||''};
+  return base;
+}
+
+// Form field definitions per type: [key,label,kind]
+const F = {
+  common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
+  invoice:[['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['items','Line items','items'],['terms','Terms & conditions (one per line)','area']],
+  booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
+  confirmation:[['title','Heading'],['salutation','Dear …']],
+  contract:[['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
+};
+
+const PG = (w,h) => `width:${w}px;height:${h}px;background:#fff;position:relative;overflow:hidden;color:#222;box-sizing:border-box;`;
+const PAGE = PG(794,1123);
+
+// ------------------------------ INVOICE ------------------------------
+function invoice(d, S){
+  const bal = num(d.amount) - num(d.received);
+  const tier = d.showSponsor && d.sponsor && d.sponsor!=='None' ? ` <span style="color:#8bab2f;font-weight:700;font-size:21px">( ${esc(d.sponsor)} Sponsor )</span>` : '';
+  const rows = (d.items||[]).map(it=>`<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e6e6e6;padding:14px 0">
+      <div style="font-size:19px;color:#555;line-height:1.4;white-space:pre-line">${esc(it.desc)}</div>
+      <div style="font-size:21px;font-weight:700;color:#555;padding-right:42px;white-space:nowrap">${it.amount!==''?esc(d.currency)+' '+n0(it.amount):''}</div></div>`).join('');
+  const bank = [['Bank',S.bankName],['Account title',S.accTitle],['Account  no.',S.accNo],['IBAN',S.iban],['SWIFT',S.swift]].map(([k,v])=>`<tr><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:125px">${k}</td><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${esc(v)}</td></tr>`).join('');
+  return `<div class="page" data-fmt="a4" style="${PG(924,1308)}font-family:Inter,Arial,sans-serif;padding:0 70px">
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:68px;top:74px;width:282px">
+  <div style="position:absolute;right:74px;top:84px;text-align:right;font-size:14.5px;color:#444;line-height:1.6">Invoice No. <b style="color:#111">${esc(d.number)}</b><br>Date <b style="color:#111">${esc(fmtLong(d.date))}</b></div>
+  <div style="position:absolute;left:72px;top:238px;font-size:128px;font-weight:800;letter-spacing:-3px;color:#111;line-height:1">Invoice<span style="display:inline-block;width:22px;height:22px;border-radius:50%;background:#8bab2f;margin-left:6px"></span></div>
+  <div style="position:absolute;left:73px;right:73px;top:412px;border-top:2.5px solid #111"></div>
+  <div style="position:absolute;left:75px;top:444px;width:395px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">BILLED TO</div><div style="font-size:21px;font-weight:700;color:#222;margin-top:2px;line-height:1.25">${esc(d.company)}${tier}</div></div>
+  <div style="position:absolute;left:476px;top:444px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">TOTAL AMOUNT</div><div style="font-size:21px;font-weight:700;margin-top:2px">${esc(d.currency)} ${n0(d.amount)}</div></div>
+  <div style="position:absolute;left:73px;right:75px;top:538px">
+    <div style="font-size:21px;font-weight:700;padding:0 2px 10px;border-bottom:2px solid #e6e6e6">Description</div>${rows}
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:28px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">Total due</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(bal)}</b></div>
+  </div>
+  <div style="position:absolute;left:74px;top:856px;width:420px">
+    <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin-bottom:8px">PAYMENT — BANK TRANSFER</div>
+    <table style="width:100%;border-collapse:collapse;font-size:13.5px">${bank}</table>
+    <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin:40px 0 8px">TERMS &amp; CONDITIONS</div>
+    <ul style="margin:0;padding-left:24px;font-size:13px;color:#555;line-height:1.6">${lines(d.terms).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+  </div>
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:632px;top:940px;width:220px;opacity:.95">
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:650px;top:1028px;width:135px">
+  <div style="position:absolute;left:615px;width:233px;top:1120px;border-top:2px solid #111"></div>
+  <div style="position:absolute;left:615px;width:233px;top:1134px;text-align:center"><div style="font-size:17px;font-weight:700">${esc(S.signName)}</div><div style="font-size:13px;letter-spacing:1.5px;color:#444">${esc(String(S.signTitle).toUpperCase())}</div></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#8bab2f;color:#fff;font-weight:700;font-size:16px;display:grid;place-items:center">${esc(S.email)}</div>
+  </div>`;
+}
+
+// ------------------------------ BOOKING FORM ------------------------------
+function booking(d, S){
+  const v = k => d.blank ? '' : esc(String(d[k]??'').toUpperCase());
+  const box = (label, val, extra='') => `<div style="${extra}"><div style="font-size:10px;color:#666;font-weight:500;margin-bottom:5px">${label}</div><div style="background:#f6f7f2;border:1px solid #dfe3d6;border-radius:7px;height:30px;padding:0 10px;display:flex;align-items:center;font-size:12.5px;font-weight:600;color:#1b2a10;white-space:nowrap;overflow:hidden">${val}</div></div>`;
+  const head = (n, t) => `<div style="display:flex;align-items:center;gap:12px;margin:22px 0 10px"><span style="background:linear-gradient(135deg,#f4d012,#7cb342);color:#fff;font-weight:700;font-size:10.5px;border-radius:5px;padding:3px 7px">${n}</span><b style="font-size:15.5px;white-space:nowrap">${t}</b><span style="flex:1;height:1px;background:#dde2d4"></span></div>`;
+  const pk = ['Title','Platinum','Diamond','Gold'], colors={Title:'#1b1d22',Platinum:'linear-gradient(90deg,#8d96a3,#e8ecf1)',Diamond:'linear-gradient(90deg,#4fc3f7,#d8f1fd)',Gold:'linear-gradient(90deg,#f6a700,#f7d35b)'};
+  const pkgs = pk.map(p=>`<div style="flex:0 0 150px;border:1px solid #dfe3d6;border-radius:8px;overflow:hidden;background:#fff"><div style="height:6px;background:${colors[p]}"></div><div style="display:flex;align-items:center;gap:9px;padding:10px 12px;font-weight:700;font-size:13px"><span style="width:18px;height:18px;border-radius:50%;border:2px solid #2e7d32;display:grid;place-items:center">${!d.blank && d.sponsor===p?'<span style="width:9px;height:9px;border-radius:50%;background:#2e7d32"></span>':''}</span>${p}</div></div>`).join('');
+  const amt = d.blank || d.amount==='' ? '' : esc(d.currency)+' '+n0(d.amount);
+  return `<div class="page" data-fmt="a4" style="${PG(924,1308)}font-family:Poppins,Arial,sans-serif;padding:0 62px">
+  <div style="position:absolute;right:0;top:0;width:560px;height:178px;background:linear-gradient(100deg,#fff 0 18%,#f4d012 18.2% 21%,#fff 21.2% 24%,#e6e021 24.2%,#9ccc3c 70%,#6db33f);clip-path:polygon(0 0,100% 0,100% 100%,38% 100%)"></div>
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:50px;top:38px;width:300px">
+  <div style="position:absolute;right:62px;top:44px;text-align:right"><div style="font-weight:700;font-size:17px;color:#111">${esc(String(S.eventShort).toUpperCase())}</div><div style="font-size:13.5px;margin-top:6px">${esc(S.eventDates)}</div><div style="font-size:13.5px">${esc(S.venue)}</div><div style="display:inline-block;margin-top:10px;background:#16181a;color:#f4d012;font-weight:700;font-size:11px;padding:5px 12px;border-radius:20px">EXHIBITOR REGISTRATION</div></div>
+  <div style="position:absolute;left:62px;right:62px;top:180px;height:52px;background:#16181a;border-radius:8px;display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 30px;border-left:6px solid #9ccc3c">
+    <b style="color:#fff;font-size:23px">EXHIBITION BOOKING FORM</b><span style="color:#cfd3cf;font-size:11px;text-align:right;line-height:1.35">Please complete in BLOCK LETTERS<br>or fill digitally before signing</span></div>
+  <div style="position:absolute;left:62px;right:62px;top:242px">
+    ${head('01','COMPANY DETAILS')}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 22px">${box('COMPANY NAME',v('company'))}${box('EMAIL',d.blank?'':esc(d.email))}${box('ADDRESS',v('address'),'grid-column:1/3')}${box('CONTACT PERSON',v('contact'))}${box('PHONE',v('phone'))}${box('DESIGNATION',v('designation'))}${box('NTN',v('ntn'))}</div>
+    ${head('02','SELECT YOUR PACKAGE')}<div style="display:flex;gap:12px">${pkgs}</div>
+    ${head('03','BOOTH &amp; STALL DETAILS')}
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">${box('BOOTH NUMBER',v('booths'))}${box('HALL NUMBER',v('hall'))}${box('TOTAL AREA (SQM)',v('sqm'))}${box('TOTAL AMOUNT (USD/PKR)',amt)}</div>
+    ${head('04','PAYMENT TERMS &amp; CONDITIONS')}
+    <div style="background:#f1f5e8;border-left:5px solid #9ccc3c;border-radius:6px;padding:10px 18px;font-size:12px;line-height:1.75">${lines(d.terms).map(t=>`<div><span style="color:#7cb342">●</span>&nbsp; ${esc(t)}</div>`).join('')}</div>
+    ${head('05','DECLARATION &amp; AUTHORIZATION')}
+    <div style="border:1.5px solid #6db33f;border-radius:8px;padding:10px 14px;display:flex;gap:14px;font-size:12px;align-items:flex-start"><span style="width:18px;height:18px;border:1.5px solid #2e7d32;flex:none;margin-top:2px;display:grid;place-items:center;font-size:13px;color:#2e7d32">${d.blank?'':'✓'}</span><div><b>I AGREE</b>&nbsp;&nbsp; – I hereby confirm my participation in the Solar &amp; Storage Expo and agree to abide by all terms and conditions. All prices are exclusive of govt. taxes.</div></div>
+    <div style="margin-top:10px">${box('NAME OF THE AUTHORIZED SIGNATORY',v('signatory'))}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;margin-top:10px">${box('DESIGNATION',v('signDesignation'))}${box('DATE (DD / MM / YYYY)',d.blank?'':esc(fmtDMY(d.signDate)))}</div>
+  </div>
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:560px;top:1150px;width:148px">
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:712px;top:1118px;width:112px">
+  <div style="position:absolute;left:62px;width:345px;top:1228px;border-top:1px solid #bbb;text-align:center;font-size:11px;color:#555;padding-top:8px">Exhibitor - Signature &amp; Stamp</div>
+  <div style="position:absolute;left:474px;width:346px;top:1228px;border-top:1px solid #bbb;text-align:center;font-size:11px;color:#555;padding-top:8px">${esc(S.signName)} — ${esc(S.signTitle)}, Solar &amp; Storage</div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(90deg,#f4d012,#9ccc3c 55%,#6db33f);display:grid;place-items:center;font-size:12px;font-weight:500;color:#1b2a10">${esc(S.eventShort)} &nbsp;•&nbsp; ${esc(S.eventDates.replace(/ · /g,' – ').replace(/^(\d+) – \d+ – /,'$1 – '))} &nbsp;•&nbsp; ${esc(S.venue.split(',')[0])}</div>
+  </div>`;
+}
+
+// ------------------------------ CONFIRMATION LETTER ------------------------------
+function confirmation(d, S){
+  const icon = p => `<svg viewBox="0 0 24 24" width="15" height="15" fill="#1f4e79" style="vertical-align:-3px;margin-right:6px">${p}</svg>`;
+  const pin='<path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5z"/>', ph='<path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.3 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.3.2 2.5.6 3.6a1 1 0 0 1-.3 1z"/>',
+    mob='<path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm-4 21a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zM16 18H8V4h8z"/>', web='<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a14 14 0 0 1 1.9 4h-3.8A14 14 0 0 1 12 4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.7 15.7 0 0 0 8.1 8zM12 20a14 14 0 0 1-1.9-4h3.8A14 14 0 0 1 12 20zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.6a15.7 15.7 0 0 0 1.4-3.6h3a8 8 0 0 1-4.4 3.6zm1.7-5.6a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/>', mail='<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z"/>';
+  const red = 'color:#e00;font-weight:700';
+  return `<div class="page" data-fmt="letter" style="${PG(950,1230)}font-family:'Times New Roman',Times,serif;font-size:19px;color:#111;padding:0 110px">
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:118px;top:42px;width:200px">
+  <div style="position:absolute;left:110px;right:110px;top:184px">
+    <div style="text-align:center;font-weight:700;text-decoration:underline;font-size:19px">${esc(d.title)}</div>
+    <div style="display:flex;justify-content:space-between;margin-top:26px"><span>Dear ${esc(d.salutation)}</span><span>Date: ${esc(fmtDMY(d.date))}</span></div>
+    <p style="margin:12px 0 0;line-height:1.28">We are pleased to confirm your participation so that your company can showcase your brand at Solar and Storage Pakistan Exhibition 2027, which is going to be held on 9<sup>th</sup> April to 11<sup>th</sup> April 2027 at Lahore Expo Center, Lahore</p>
+    <p style="margin:46px 0 0">Please find below the proposed package:</p>
+    <p style="margin:22px 0 0">Total Investment Amount: ${esc(d.currency)} ${n0(d.amount)}<span style="color:#e00">/-</span></p>
+    <div style="margin-top:22px;line-height:1.3;${red}">Includes:<br>Raw Space: ${esc(d.sqm)} SQM<br>Hall: ${esc(d.hall)}<br>Stall no: ${esc(d.booths)}${d.sponsor && d.sponsor!=='None'?'<br>Sponsorship: '+esc(d.sponsor)+' Sponsor':''}</div>
+    ${num(d.received)>0?`<p style="margin:22px 0 0;font-weight:700">Advance payment of ${n0(d.received)}/- has been received.</p>`:''}
+    <p style="margin:22px 0 0;line-height:1.25">Thank you for your kindness and support.<br><span style="font-family:Arial,sans-serif;font-size:17px">Best Regards,</span></p>
+    ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:52px;margin:6px 0 -8px 220px">`:'<div style="height:44px"></div>'}
+    <div style="font-family:Arial,sans-serif;font-weight:700;font-size:17px;line-height:1.3;margin-top:8px">${esc(S.pmName)} (${esc(S.pmTitle)})<br>${esc(S.pmPhone)}</div>
+  </div>
+  <div style="position:absolute;left:0;right:0;top:846px;text-align:center;font-family:Verdana,Arial,sans-serif;font-weight:700;font-size:18px;letter-spacing:.5px">THANK YOU FOR YOUR BUSINESS</div>
+  <div style="position:absolute;left:12px;right:12px;top:878px;height:9px;background:#f5cf2a"></div>
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:182px;top:960px;width:205px">
+  <div style="position:absolute;left:420px;top:952px;width:11px;height:100px;background:#8bc34a"></div>
+  <div style="position:absolute;left:490px;top:952px;font-family:Arial,sans-serif;font-size:12px;color:#222;line-height:1.95">
+    <div style="font-size:16.5px;font-weight:700;margin-bottom:2px">${esc(S.orgName)}</div>
+    <div>${icon(pin)}${esc(S.address)}</div>
+    <div style="display:flex;gap:40px"><span>${icon(ph)}${esc(S.phone1)}</span><span>${icon(mob)}${esc(S.phone2)}</span></div>
+    <div style="display:flex;gap:40px"><span>${icon(web)}<u style="color:#1f4e79">${esc(S.website)}</u></span><span>${icon(mail)}<u style="color:#1f4e79">${esc(S.email)}</u></span></div>
+  </div></div>`;
+}
+
+// ------------------------------ CONTRACT ------------------------------
+function contract(d, S){
+  const bal = num(d.amount) - num(d.received);
+  const kv = (k,v) => `<tr><td style="padding:6px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:150px">${k}</td><td style="padding:6px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${v}</td></tr>`;
+  return `<div class="page" data-fmt="a4" style="${PAGE}font-family:Inter,Arial,sans-serif">
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:68px;top:52px;width:230px">
+  <div style="position:absolute;right:74px;top:62px;text-align:right;font-size:13.5px;color:#444;line-height:1.6">Contract No. <b style="color:#111">${esc(d.number)}</b><br>Date <b style="color:#111">${esc(fmtLong(d.date))}</b></div>
+  <div style="position:absolute;left:70px;top:168px;font-size:64px;font-weight:800;letter-spacing:-2px;color:#111;line-height:1">Agreement<span style="display:inline-block;width:13px;height:13px;border-radius:50%;background:#8bab2f;margin-left:4px"></span></div>
+  <div style="position:absolute;left:73px;right:73px;top:240px;font-size:11.5px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Exhibitor Participation Agreement — ${esc(S.eventName)} · ${esc(S.eventDates)} · ${esc(S.venue)}</div>
+  <div style="position:absolute;left:73px;right:73px;top:270px;border-top:2.5px solid #111"></div>
+  <div style="position:absolute;left:73px;right:73px;top:286px;display:grid;grid-template-columns:1fr 1fr;gap:28px;font-size:12.5px;line-height:1.5">
+    <div><div style="font-size:8px;color:#555;letter-spacing:.4px">ORGANIZER</div><div style="font-size:16px;font-weight:700">${esc(S.accTitle)}</div><div style="color:#555">${esc(S.address)}<br>${esc(S.phone2)} · ${esc(S.email)}<br>Represented by ${esc(S.signName)}, ${esc(S.signTitle)}</div></div>
+    <div><div style="font-size:8px;color:#555;letter-spacing:.4px">EXHIBITOR</div><div style="font-size:16px;font-weight:700">${esc(d.company)}${d.sponsor&&d.sponsor!=='None'?` <span style="color:#8bab2f">( ${esc(d.sponsor)} Sponsor )</span>`:''}</div><div style="color:#555">${esc(d.address)||'&nbsp;'}<br>${[d.contact&&('Contact: '+esc(d.contact)+(d.designation?', '+esc(d.designation):'')), d.phone&&esc(d.phone), d.email&&esc(d.email)].filter(Boolean).join(' · ')||'&nbsp;'}${d.ntn?'<br>NTN: '+esc(d.ntn):''}</div></div>
+  </div>
+  <div style="position:absolute;left:73px;right:73px;top:418px;display:grid;grid-template-columns:1fr 1fr;gap:34px;font-size:13px">
+    <div><div style="font-size:11px;font-weight:700;letter-spacing:2.4px;color:#555;margin-bottom:4px">BOOTH ALLOCATION</div><table style="width:100%;border-collapse:collapse">${kv('Hall',esc(d.hall))}${kv('Booth no(s).',esc(d.booths))}${kv('Raw space',esc(d.sqm)+' SQM')}${kv('Package',d.sponsor&&d.sponsor!=='None'?esc(d.sponsor)+' Sponsor':'Exhibitor')}</table></div>
+    <div><div style="font-size:11px;font-weight:700;letter-spacing:2.4px;color:#555;margin-bottom:4px">FEES &amp; PAYMENT</div><table style="width:100%;border-collapse:collapse">${kv('Total amount',esc(d.currency)+' '+n0(d.amount))}${kv('Advance received',esc(d.currency)+' '+n0(d.received))}${kv('Balance',esc(d.currency)+' '+n0(bal))}${kv('Balance due',esc(d.balanceDue))}</table></div>
+  </div>
+  <div style="position:absolute;left:73px;right:73px;top:612px;font-size:12px;color:#333;line-height:1.55">
+    <div style="font-size:11px;font-weight:700;letter-spacing:2.4px;color:#555;margin-bottom:6px">TERMS &amp; CONDITIONS</div>
+    <ol style="margin:0;padding-left:20px">${lines(d.terms).map(t=>`<li style="margin-bottom:2px">${esc(t)}</li>`).join('')}</ol>
+    <div style="margin-top:10px;font-size:11px;color:#555">Payment by bank transfer to ${esc(S.bankName)} · Account title ${esc(S.accTitle)} · Acc. ${esc(S.accNo)} · IBAN ${esc(S.iban)} · SWIFT ${esc(S.swift)}</div>
+  </div>
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:250px;top:895px;width:140px;opacity:.95">
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:90px;top:945px;width:130px">
+  <div style="position:absolute;left:73px;width:320px;top:1010px;border-top:2px solid #111;padding-top:8px"><div style="font-size:15px;font-weight:700">${esc(S.signName)}</div><div style="font-size:11.5px;letter-spacing:1.3px;color:#444">${esc(String(S.signTitle).toUpperCase())} · FOR THE ORGANIZER</div></div>
+  <div style="position:absolute;right:73px;width:320px;top:1010px;border-top:2px solid #111;padding-top:8px"><div style="font-size:15px;font-weight:700">${esc(d.signatory)||'&nbsp;'}</div><div style="font-size:11.5px;letter-spacing:1.3px;color:#444">${esc(String(d.signDesignation||'').toUpperCase())||'SIGNATURE &amp; STAMP'} · FOR THE EXHIBITOR</div></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:44px;background:#8bab2f;color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center">${esc(S.email)} · ${esc(S.website)}</div>
+  </div>`;
+}
+
+const RENDER = {invoice, booking, confirmation, contract};
+function render(type, d, S){ return RENDER[type](d, S); }
+
+async function toPDF(container){
+  const { jsPDF } = window.jspdf; const pages = container.querySelectorAll('.page');
+  const fmt = pages[0].dataset.fmt || 'a4', size = fmt==='letter' ? [215.9,279.4] : [210,297];
+  const pdf = new jsPDF({unit:'mm', format:fmt});
+  for(let i=0;i<pages.length;i++){
+    const c = await html2canvas(pages[i], {scale:2, useCORS:true, backgroundColor:'#ffffff', logging:false});
+    if(i) pdf.addPage(fmt); pdf.addImage(c.toDataURL('image/jpeg', .93), 'JPEG', 0, 0, size[0], size[1]);
+  }
+  return pdf.output('blob');
+}
+
+window.Docs = {TYPES, F, defaults, render, toPDF};
+})();

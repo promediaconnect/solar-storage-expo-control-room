@@ -1,0 +1,609 @@
+// Solar & Storage Pakistan — Expo Control Room : screens
+(function(){
+const {esc, num, money, icon, toast, modal, confirmBox, parseBooths, compactBooths, fmtShort, fmtLong, today, safeUrl} = UI;
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const app = document.getElementById('app');
+
+// ---------------- permissions ----------------
+const NAV = [
+  {id:'dashboard', label:'Dashboard', ic:'dash', roles:['admin','expo','forms','design','social']},
+  {id:'floor', label:'Floor Plans', ic:'map', roles:['admin','expo','forms','design','social']},
+  {id:'exhibitors', label:'Exhibitors & Booths', ic:'list', roles:['admin','expo','forms','design','social']},
+  {id:'sponsors', label:'Sponsors', ic:'star', roles:['admin','expo','forms']},
+  {id:'onboarding', label:'Onboarding & Reveals', ic:'check', roles:['admin','expo','social']},
+  {id:'branding', label:'Branding & Videos', ic:'brush', roles:['admin','expo','design','social']},
+  {id:'social', label:'Social Calendar', ic:'cal', roles:['admin','social','design']},
+  {id:'documents', label:'Documents', ic:'doc', roles:['admin','forms','expo']},
+  {id:'team', label:'Team & Roles', ic:'users', roles:['admin']},
+  {id:'settings', label:'Settings', ic:'gear', roles:['admin']}
+];
+const EDIT = { brand:['admin','expo','forms'], pipe:['admin','expo','social'], design:['admin','design','expo'], video:['admin','design','social'], post:['admin','social','design'], docs:['admin','forms','expo'] };
+const can = k => EDIT[k]?.includes(Store.me?.role);
+
+const PIPE = [['whatsapp','WhatsApp group'],['exhibitorPost','Exhibitor / logo post'],['finalReveal','Final reveal post'],['brandVideo','Brand video (joining)']];
+const DESIGN = [['brief','Logo / artwork received'],['designed','Design made'],['approved','Approved by brand'],['printed','Printed'],['installed','Installed at expo']];
+const VIDEO = [['raw','Raw footage received'],['edited','Edited'],['approved','Approved'],['posted','Posted']];
+const SPONSORS = ['Title','Platinum','Diamond','Gold'];
+const STATUSES = ['Lead','Booked','Confirmed','Cancelled'];
+const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','WhatsApp'];
+const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
+const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
+
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+
+const brands = () => Store.all('brand');
+const S = () => Store.settings();
+const boothCount = b => parseBooths(b.booths).length;
+const sqmOf = b => num(b.sqm) || boothCount(b)*S().boothSqm;
+const isExhibitor = b => b.kind!=='Feature' && b.status!=='Cancelled';
+const pipeDone = b => PIPE.filter(([k])=>b.pipe?.[k]?.done).length;
+const logoHTML = b => b.logo ? `<img class="logo-sm" src="${esc(b.logo)}" alt="">` : `<div class="logo-ph" style="background:${HallMap.TIER[HallMap.tierOf(b)].stroke}">${esc((b.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase())}</div>`;
+const tierTag = b => b.sponsor && b.sponsor!=='None' ? `<span class="tag ${esc(b.sponsor)}">${esc(b.sponsor)}</span>` : '';
+
+// ================= LOGIN =================
+function renderLogin(msg=''){
+  const live = Store.LIVE;
+  app.innerHTML = `<div class="login"><div class="login-card">
+    <img src="${ASSET('assets/logo.png')}" alt="Solar & Storage Pakistan">
+    <h1>Expo Control Room</h1><p class="sub">${esc(S().eventDates)} · ${esc(S().venue)}</p>
+    <form id="lf" style="display:grid;gap:10px">
+      <label class="f">Email<input name="email" type="email" required autocomplete="username"></label>
+      <label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>
+      <div id="lerr" class="small" style="color:var(--red)">${esc(msg)}</div>
+      <button class="btn pri" style="justify-content:center">Sign in</button>
+    </form>
+    ${live ? `<p class="small muted" style="margin:14px 0 0">New team member? <a href="#" id="su">Create an account</a> — an admin then gives you your role.</p>`
+    : `<p class="small muted" style="margin:16px 0 4px">Demo mode — data stays in this browser. Tap a team member to sign in:</p>
+      <div class="demo-users">${[['Areesha Shahzad','areesha@solarstoragepakistan.com','admin123','Admin'],['Hamzah Hameed','hamzah@solarstoragepakistan.com','expo123','Expo / Floor plan'],['Forms Team','forms@solarstoragepakistan.com','forms123','Forms & Accounts'],['Design Team','design@solarstoragepakistan.com','design123','Design & Video'],['Social Media Team','social@solarstoragepakistan.com','social123','Social Media']].map(u=>`<button type="button" data-u="${u[1]}" data-p="${u[2]}"><b>${u[0]}</b><small>${u[3]}</small></button>`).join('')}</div>`}
+  </div></div>`;
+  $('#lf').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); await doLogin(f.get('email'), f.get('password')); };
+  $$('.demo-users button').forEach(b=> b.onclick = () => doLogin(b.dataset.u, b.dataset.p));
+  const su = $('#su'); if(su) su.onclick = e => { e.preventDefault(); signupModal(); };
+}
+async function doLogin(email, pw){
+  try{ $('#lerr') && ($('#lerr').textContent='Signing in…'); await Store.login(email, pw); start(); }
+  catch(e){ renderLogin(e.message || 'Could not sign in'); }
+}
+function signupModal(){
+  modal({title:'Create your account', narrow:true, body:`<label class="f">Full name<input id="sn"></label><label class="f">Email<input id="se" type="email"></label><label class="f">Password (min 6)<input id="sp" type="password"></label><div id="serr" class="small" style="color:var(--red)"></div>`,
+    foot:`<button class="btn pri" id="sgo">Create account</button>`, onMount(el, close){
+      $('#sgo',el).onclick = async () => { try{ const r = await Store.signup($('#sn',el).value, $('#se',el).value, $('#sp',el).value); close();
+        if(r==='confirm') renderLogin('Check your email to confirm, then sign in.'); else start(); }catch(e){ $('#serr',el).textContent = e.message; } };
+    }});
+}
+
+// ================= SHELL =================
+function start(){
+  const me = Store.me; if(!me) return renderLogin();
+  if(me.role==='pending'){
+    app.innerHTML = `<div class="login"><div class="login-card"><img src="${ASSET('assets/logo.png')}" alt=""><h1>Waiting for approval</h1><p class="sub">Hi ${esc(me.name)} — your account is created. Ask an admin to give you a role in Team &amp; Roles, then sign in again.</p><button class="btn" id="lo">Sign out</button></div></div>`;
+    $('#lo').onclick = async()=>{ await Store.logout(); renderLogin(); }; return;
+  }
+  const nav = NAV.filter(n=>n.roles.includes(me.role));
+  app.innerHTML = `<div class="shell"><aside class="side" id="side">
+    <div class="brand"><img src="${esc(S().logo||ASSET('assets/logo.png'))}" alt=""><b>Expo Control Room<br><span style="font-weight:400;color:#bcd3bc">${esc(S().eventDates)}</span></b></div>
+    ${nav.map(n=>`<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`).join('')}
+    <div class="who"><b>${esc(me.name)}</b><span class="role">${esc(Store.ROLES[me.role]?.label||me.role)}</span><br><button class="btn sm" id="logout" style="background:transparent;color:#dfe9df;border-color:#ffffff33">${icon('logout')}Sign out</button></div>
+  </aside><main class="main" id="main"></main></div>`;
+  $('#logout').onclick = async()=>{ await Store.logout(); location.hash=''; renderLogin(); };
+  window.onhashchange = () => go(location.hash.slice(1));
+  go(location.hash.slice(1));
+}
+function go(r){
+  const me = Store.me; if(!me) return;
+  const allowed = NAV.filter(n=>n.roles.includes(me.role)).map(n=>n.id);
+  route = allowed.includes(r) ? r : allowed[0];
+  $$('.side a.nav').forEach(a=>a.classList.toggle('on', a.dataset.r===route));
+  $('#side')?.classList.remove('open');
+  render();
+}
+function render(){
+  const m = $('#main'); if(!m) return;
+  const keepScroll = window.scrollY;
+  VIEWS[route](m);
+  if(document.activeElement===document.body) window.scrollTo(0, keepScroll);
+}
+function topbar(title, actions=''){
+  return `<div class="topbar"><button class="btn burger" id="burger" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1>${actions}<span class="mode-pill ${Store.LIVE?'live':''}">${Store.LIVE?'Live · shared online':'Demo · this browser only'}</span></div>`;
+}
+function wireTop(m){ const b = $('#burger', m); if(b) b.onclick = ()=> $('#side').classList.toggle('open'); }
+
+// ================= DASHBOARD =================
+function viewDashboard(m){
+  const st = S(), all = brands(), ex = all.filter(isExhibitor);
+  const booked = ex.reduce((s,b)=>s+boothCount(b),0), sqm = ex.reduce((s,b)=>s+sqmOf(b),0);
+  const pkr = ex.filter(b=>(b.currency||'PKR')==='PKR'), usd = ex.filter(b=>b.currency==='USD');
+  const tot = pkr.reduce((s,b)=>s+num(b.amount),0), rec = pkr.reduce((s,b)=>s+num(b.received),0);
+  const totU = usd.reduce((s,b)=>s+num(b.amount),0), recU = usd.reduce((s,b)=>s+num(b.received),0);
+  const days = Math.ceil((UI.parseDate(st.eventStart) - UI.parseDate(today()))/864e5);
+  const halls = HallMap.HALLS.map(h=>{ const occ = HallMap.occupancy(all,h), total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length; return {h,total,used,n:all.filter(b=>b.hall===h&&isExhibitor(b)).length}; });
+  const posts = Store.all('post').filter(p=>p.date>=today()).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))).slice(0,6);
+  const recent = [...all, ...Store.all('doc'), ...Store.all('post')].filter(x=>x.updatedAt).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,7);
+  const stepCount = (grp, k) => ex.filter(b=>b[grp]?.[k]?.done).length;
+  m.innerHTML = topbar('Dashboard') + `
+  <div class="kpis">
+    <div class="kpi hero"><div class="l">Countdown</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">to ${esc(st.eventDates)}</div></div>
+    <div class="kpi"><div class="l">Exhibitors</div><div class="v">${ex.length}</div><div class="s">${all.filter(b=>b.sponsor&&b.sponsor!=='None'&&isExhibitor(b)).length} sponsors</div></div>
+    <div class="kpi"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on plans · ${sqm.toLocaleString()} SQM</div></div>
+    <div class="kpi"><div class="l">Contract value</div><div class="v">${money(tot)}</div><div class="s">${totU?money(totU,'USD')+' also':'all bookings'}</div></div>
+    <div class="kpi"><div class="l">Received</div><div class="v">${money(rec)}</div><div class="s">${recU?money(recU,'USD')+' also':''}</div></div>
+    <div class="kpi"><div class="l">Outstanding</div><div class="v" style="color:var(--red)">${money(tot-rec)}</div><div class="s">${totU?money(totU-recU,'USD')+' also':'balance due'}</div></div>
+  </div>
+  <div class="dash-grid"><div>
+    <div class="panel"><div class="panel-h"><h2>Hall occupancy</h2><a class="btn sm" href="#floor">${icon('map')}Open plans</a></div>
+      ${halls.map(x=>`<div class="hallrow"><b>Hall ${x.h}</b><div class="bar"><i style="width:${x.total?Math.round(x.used/x.total*100):0}%"></i></div><span>${x.used}/${x.total} booths · ${x.n} brands</span></div>`).join('')}
+      <div class="hallrow"><b>Other</b><div class="small muted">Booths not on a plan yet</div><span>${all.filter(b=>isExhibitor(b) && !HallMap.boothCheck(b,all).onMap).length} brands</span></div>
+    </div>
+    <div class="panel"><div class="panel-h"><h2>Onboarding & content progress</h2><a class="btn sm" href="#onboarding">Open tracker</a></div>
+      ${[...PIPE.map(([k,l])=>[l,stepCount('pipe',k)]), ['Expo branding design made',stepCount('design','designed')], ['Brand video edited',stepCount('video','edited')]].map(([l,c])=>`<div class="hallrow" style="grid-template-columns:190px minmax(0,1fr) 70px"><b style="font-family:Inter;font-weight:500;font-size:13.5px">${l}</b><div class="bar"><i style="width:${ex.length?Math.round(c/ex.length*100):0}%"></i></div><span>${c}/${ex.length}</span></div>`).join('')}
+    </div>
+    <div class="panel"><div class="panel-h"><h2>Sponsors</h2><a class="btn sm" href="#sponsors">All sponsors</a></div>
+      ${SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t && b.status!=='Cancelled'); return `<div class="row" style="padding:6px 0;border-bottom:1px solid #eef1ea"><span class="tag ${t}" style="width:76px;text-align:center">${t}</span>${l.length?l.map(b=>`<span class="row" style="gap:6px">${logoHTML(b)}<b class="small">${esc(b.name)}</b></span>`).join(''):'<span class="muted small">None yet</span>'}</div>`; }).join('')}
+    </div>
+  </div><div>
+    <div class="panel"><div class="panel-h"><h2>Coming up on social</h2><a class="btn sm" href="#social">Calendar</a></div>
+      ${posts.length ? posts.map(p=>`<div class="row" style="padding:7px 0;border-bottom:1px solid #eef1ea"><b style="width:56px">${esc(fmtShort(p.date))}</b><span style="flex:1">${esc(p.title||p.category||'Post')}${p.brandId&&Store.get('brand',p.brandId)?' · <span class="muted">'+esc(Store.get('brand',p.brandId).name)+'</span>':''}</span><span class="tag ${esc(p.status)}">${esc(p.status)}</span></div>`).join('') : '<div class="empty">Nothing scheduled yet.</div>'}
+    </div>
+    <div class="panel"><h2 style="margin-bottom:10px">Recent activity</h2>
+      ${recent.map(x=>`<div class="small" style="padding:6px 0;border-bottom:1px solid #eef1ea"><b>${esc(x.name||x.title||(x.type?Docs.TYPES[x.type]?.label+' '+(x.data?.number||''):'')||'Item')}</b> <span class="muted">updated ${esc(new Date(x.updatedAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}${x.updatedBy?' by '+esc(x.updatedBy):''}</span></div>`).join('') || '<div class="empty">No activity yet.</div>'}
+    </div>
+  </div></div>`;
+  wireTop(m);
+}
+
+// ================= BRAND MODAL =================
+function brandModal(b, prefill){
+  const isNew = !b; b = b ? structuredClone(b) : Store.newBrand(prefill||{});
+  const ro = !can('brand');
+  const st = S();
+  const opt = (arr, v) => arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+  const body = `
+    <div class="sec-t">Brand</div>
+    <div class="grid2">
+      <label class="f">Brand name *<input name="name" value="${esc(b.name)}" required></label>
+      <label class="f">Company (legal name, for documents)<input name="company" value="${esc(b.company)}" placeholder="e.g. DJDC Pakistan"></label>
+    </div>
+    <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
+      <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm danger" id="lrm">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
+    <div class="sec-t">Booth</div>
+    <div class="grid3">
+      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other / not on a plan']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Booth numbers<input name="booths" value="${esc(b.booths)}" placeholder="e.g. 21-28 or 57, 58, 211-214"></label>
+      <label class="f">Area SQM (auto = booths × ${st.boothSqm})<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label>
+    </div>
+    <div id="bchk" class="small"></div>
+    <div class="grid3">
+      <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
+      <label class="f">Booking status<select name="status">${opt(STATUSES, b.status)}</select></label>
+      <label class="f">Type<select name="kind">${opt(['Exhibitor','Feature'], b.kind||'Exhibitor')}</select></label>
+    </div>
+    <div class="sec-t">Company & contact</div>
+    <div class="grid3">
+      <label class="f">Contact person<input name="contact" value="${esc(b.contact)}"></label>
+      <label class="f">Designation<input name="designation" value="${esc(b.designation)}"></label>
+      <label class="f">Phone / WhatsApp<input name="phone" value="${esc(b.phone)}"></label>
+      <label class="f">Email<input name="email" value="${esc(b.email)}"></label>
+      <label class="f">NTN<input name="ntn" value="${esc(b.ntn)}"></label>
+      <label class="f">Country<input name="country" value="${esc(b.country)}"></label>
+    </div>
+    <label class="f">Address<input name="address" value="${esc(b.address)}"></label>
+    <div class="sec-t">Payment</div>
+    <div class="grid4">
+      <label class="f">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label>
+      <label class="f">Total amount<input name="amount" value="${esc(b.amount)}" inputmode="decimal"></label>
+      <label class="f">Received<input name="received" value="${esc(b.received)}" inputmode="decimal"></label>
+      <label class="f">Balance<input id="bal" disabled></label>
+    </div>
+    <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>`;
+  modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
+    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
+    onMount(el, close){
+      const f = n => el.querySelector(`[name="${n}"]`);
+      if(ro) $$('input,select,textarea,label.btn,#lrm', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
+      const upd = () => {
+        const tmp = {...b, hall:f('hall').value, booths:f('booths').value};
+        const c = HallMap.boothCheck(tmp, brands()); const n = c.list.length;
+        let h = n ? `<b>${n} booth${n>1?'s':''} · ${num(f('sqm').value)||n*st.boothSqm} SQM</b> · ${esc(compactBooths(c.list))}` : '<span class="muted">No booths yet — you can add the brand now and assign booths later.</span>';
+        if(n && tmp.hall!=='Other') h += c.onMap ? ` · <span style="color:var(--green)">all on Hall ${esc(tmp.hall)} plan ✓</span>` : ` · <span style="color:#6b21a8">${c.off.length} not on the Hall ${esc(tmp.hall)} plan (${esc(c.off.slice(0,8).join(', '))}) — listed but not drawn</span>`;
+        if(c.clash.length) h += `<br><span style="color:var(--red)">Already taken: ${esc(c.clash.slice(0,6).join('; '))}</span>`;
+        $('#bchk',el).innerHTML = h;
+        $('#bal',el).value = (f('currency').value)+' '+Math.round(num(f('amount').value)-num(f('received').value)).toLocaleString();
+      };
+      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n).addEventListener('input', upd)); upd();
+      $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; });
+      $('#lrm',el) && ($('#lrm',el).onclick = ()=>{ b.logo=''; $('#lp',el).innerHTML='<span class="small muted">No logo</span>'; });
+      el.querySelector('[data-x2]')?.addEventListener('click', close);
+      el.querySelector('[data-save]')?.addEventListener('click', async ()=>{
+        $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.value.trim());
+        if(!b.name){ toast('Brand name is required'); f('name').focus(); return; }
+        b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
+        await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
+      });
+      el.querySelector('[data-del]')?.addEventListener('click', async ()=>{ if(await confirmBox(`Delete ${b.name}? This removes it from the map and lists.`)){ await Store.remove('brand', b.id); close(); toast('Deleted'); } });
+      el.querySelector('[data-doc]')?.addEventListener('click', ()=>{ close(); state.docBrand=b.id; state.docData=null; location.hash='documents'; });
+    }});
+}
+
+// ================= FLOOR PLANS =================
+function viewFloor(m){
+  const h = state.hall, all = brands(), occ = HallMap.occupancy(all, h);
+  const list = all.filter(b=>b.hall===h).sort((a,b)=>a.name.localeCompare(b.name));
+  const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
+  m.innerHTML = topbar('Floor Plans', `<button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
+    <label class="chk"><input type="checkbox" id="nums" ${state.showNums?'checked':''}>Show booth numbers on booked stalls</label>
+    <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
+  <div class="map-side"><div>
+    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showNums:state.showNums})}</div>
+    <div class="legend">${Object.entries({Title:'Title sponsor',Platinum:'Platinum',Diamond:'Diamond',Gold:'Gold',None:'Exhibitor',Feature:'Feature area'}).map(([k,l])=>`<span><i style="background:${HallMap.TIER[k].fill}"></i>${l}</span>`).join('')}<span><i style="background:#eaf5df"></i>Free (mezzanine)</span><span><i style="background:#fff6bf"></i>Free (3×3)</span><span><i style="background:#ff9b8a"></i>Double-booked</span></div>
+    <div id="selbar"></div>
+  </div>
+  <div class="panel mini-list"><div class="panel-h"><h3>Hall ${h} brands (${list.length})</h3></div>
+    ${list.map(b=>{ const c = HallMap.boothCheck(b, all); return `<div class="it" data-id="${esc(b.id)}">${logoHTML(b)}<div style="flex:1"><div class="bname">${esc(b.name)} ${tierTag(b)}</div><div class="small muted">${esc(b.booths||'no booths')} ${c.onMap?'':'<span class="tag offmap">off plan</span>'} ${c.clash.length?'<span class="tag st-Cancelled">clash</span>':''}</div></div></div>`; }).join('') || '<div class="empty">No brands in this hall yet.</div>'}
+  </div></div>`;
+  wireTop(m);
+  $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
+  $('#nums',m).onchange = e => { state.showNums = e.target.checked; render(); };
+  $('#add',m) && ($('#add',m).onclick = ()=> brandModal(null, {hall:h}));
+  $$('.mini-list .it', m).forEach(it=> it.onclick = ()=> brandModal(Store.get('brand', it.dataset.id)));
+  $('#mapw',m).addEventListener('click', e=>{
+    const g = e.target.closest('.cell'); if(!g) return; const n = g.dataset.b;
+    const o = occ[n]; if(o){ brandModal(o[0]); return; }
+    if(!can('brand')) return;
+    state.sel.has(n) ? state.sel.delete(n) : state.sel.add(n);
+    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showNums:state.showNums}); selbar();
+  });
+  const selbar = () => {
+    const el = $('#selbar', m); const arr = [...state.sel];
+    if(!arr.length){ el.innerHTML=''; return; }
+    const others = all.filter(b=>b.hall===h || b.hall==='Other').sort((a,b)=>a.name.localeCompare(b.name));
+    el.innerHTML = `<div class="selbar"><b>${arr.length} booth${arr.length>1?'s':''} selected</b><span>${esc(compactBooths(arr))} · ${arr.length*S().boothSqm} SQM</span><span class="spacer"></span>
+      <button class="btn sun sm" id="asnew">${icon('plus')}New brand here</button>
+      <select id="asex" style="width:auto;min-height:32px;padding:4px 8px"><option value="">Add to existing brand…</option>${others.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>
+      <button class="btn sm" id="asclr">Clear</button></div>`;
+    $('#asnew',el).onclick = ()=> brandModal(null, {hall:h, booths:compactBooths(arr)});
+    $('#asclr',el).onclick = ()=>{ state.sel.clear(); render(); };
+    $('#asex',el).onchange = async e=>{ const b = Store.get('brand', e.target.value); if(!b) return;
+      b.hall = h; b.booths = compactBooths([...parseBooths(b.booths), ...arr]); await Store.save('brand', b); state.sel.clear(); toast('Booths added to '+b.name); };
+  };
+  selbar();
+  $('#pdf1',m).onclick = ()=> mapPDF([h]);
+  $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
+}
+async function mapPDF(halls){
+  toast('Building PDF…');
+  try{ const blob = await HallMap.exportPDF(halls, brands(), {showNums:state.showNums, withList:true});
+    await UI.saveFile(blob, halls.length>1 ? 'Solar-Storage-2027-All-Halls.pdf' : `Solar-Storage-2027-Hall-${halls[0]}.pdf`);
+  }catch(e){ console.error(e); toast('PDF failed: '+e.message); }
+}
+
+// ================= EXHIBITORS =================
+function filtered(){
+  const f = state.filt, q = f.q.toLowerCase(), all = brands();
+  let l = all.filter(b=>{
+    if(f.hall && b.hall!==f.hall) return false;
+    if(f.sponsor==='any' ? !(b.sponsor&&b.sponsor!=='None') : f.sponsor && (b.sponsor||'None')!==f.sponsor) return false;
+    if(f.status && b.status!==f.status) return false;
+    if(f.map){ const on = HallMap.boothCheck(b, all).onMap; if(f.map==='on'&&!on || f.map==='off'&&on) return false; }
+    if(q && !(`${b.name} ${b.company} ${b.booths} ${b.contact} ${b.phone} ${b.email}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const {k,d} = state.sort, firstNum = b => parseInt(parseBooths(b.booths)[0])||9999;
+  const val = b => k==='booths'?firstNum(b): k==='count'?boothCount(b): k==='sqm'?sqmOf(b): k==='amount'?num(b.amount): k==='received'?num(b.received): k==='balance'?num(b.amount)-num(b.received): k==='pipe'?pipeDone(b): k==='hall'?(b.hall+'').padStart(5,'0')+String(firstNum(b)).padStart(5,'0') : String(b[k]||'').toLowerCase();
+  return l.sort((a,b)=>{ const x=val(a), y=val(b); return (x>y?1:x<y?-1:0)*d; });
+}
+function viewExhibitors(m){
+  const f = state.filt, l = filtered(), all = brands();
+  const sel = (id, arr, v, lab) => `<select id="${id}"><option value="">${lab}</option>${arr.map(([a,b])=>`<option value="${a}" ${v===a?'selected':''}>${b}</option>`).join('')}</select>`;
+  const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
+  const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
+  m.innerHTML = topbar('Exhibitors & Booths', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  <div class="filters">
+    <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
+    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other']],f.hall,'All halls')}
+    ${sel('fs',[['any','Any sponsor'],...SPONSORS.map(s=>[s,s]),['None','Not a sponsor']],f.sponsor,'Sponsorship: all')}
+    ${sel('fst',STATUSES.map(s=>[s,s]),f.status,'All statuses')}
+    ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
+    <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM · ${money(sumA.reduce((s,b)=>s+num(b.amount),0))}</span>
+  </div>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${th('amount','Amount','num')}${th('received','Received','num')}${th('balance','Balance','num')}${th('pipe','Onboarding')}</tr></thead><tbody>
+  ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
+    <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
+    <td>${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="muted">—</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
+    <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
+    <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
+    <td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td></tr>`; }).join('') || `<tr><td colspan="13"><div class="empty">No brands match these filters.</div></td></tr>`}
+  </tbody></table></div>`;
+  wireTop(m);
+  const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
+  $('#q',m).oninput = e => { f.q = e.target.value; rer(); };
+  [['fh','hall'],['fs','sponsor'],['fst','status'],['fm','map']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
+  $$('th.sort',m).forEach(t=> t.onclick = ()=>{ const k=t.dataset.k; state.sort = {k, d: state.sort.k===k ? -state.sort.d : 1}; render(); });
+  $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
+  $('#add',m) && ($('#add',m).onclick = ()=> brandModal());
+  const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:b.status, Type:b.kind,
+    'Contact person':b.contact, Designation:b.designation, Phone:b.phone, Email:b.email, NTN:b.ntn, Address:b.address, Currency:b.currency, Amount:num(b.amount)||'', Received:num(b.received)||'', Balance:b.amount?num(b.amount)-num(b.received):'',
+    ...Object.fromEntries(PIPE.map(([k,l])=>[l, b.pipe?.[k]?.done?'Done':''])), 'Design made':b.design?.designed?.done?'Done':'', 'Video edited':b.video?.edited?.done?'Done':'', 'On plan':HallMap.boothCheck(b,brands()).onMap?'Yes':'No', Notes:b.notes}));
+  $('#xls',m).onclick = async ()=>{ const ws = XLSX.utils.json_to_sheet(rows()); ws['!cols']=[{wch:26},{wch:26},{wch:6},{wch:18}]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Exhibitors');
+    const out = XLSX.write(wb, {bookType:'xlsx', type:'array'}); await UI.saveFile(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), 'Solar-Storage-2027-Exhibitors.xlsx'); };
+  $('#csv',m).onclick = async ()=>{ const ws = XLSX.utils.json_to_sheet(rows()); await UI.saveFile(new Blob(['﻿'+XLSX.utils.sheet_to_csv(ws)],{type:'text/csv'}), 'Solar-Storage-2027-Exhibitors.csv'); };
+}
+
+// ================= SPONSORS =================
+function viewSponsors(m){
+  const all = brands(), st = S();
+  m.innerHTML = topbar('Sponsors') + SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t);
+    return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
+    ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th><th class="num">Amount</th><th class="num">Balance</th><th>Design</th><th>Video</th></tr></thead><tbody>
+    ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td><td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td><td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty">No '+t+' sponsor yet. Open a brand and set its sponsorship.</div>'}</div>`; }).join('');
+  wireTop(m);
+  $$('tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
+}
+
+// ================= STEP TRACKERS (onboarding, branding) =================
+function stepCell(b, grp, key, label, editable){
+  const s = b[grp]?.[key] || {};
+  return `<td class="c"><button class="step ${s.done?'on':''}" data-id="${esc(b.id)}" data-g="${grp}" data-k="${key}" ${editable?'':'disabled'} title="${esc(label)}${s.by?' — '+esc(s.by):''}"><span class="box">${s.done?icon('check'):''}</span><small>${s.done?esc(fmtShort(s.date)||'done'):'—'}</small></button>${safeUrl(s.link)?`<br><a class="linkicon" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">open link</a>`:''}</td>`;
+}
+function stepModal(b, grp, key, label){
+  const s = {...(b[grp]?.[key]||{})};
+  modal({title:`${b.name} — ${label}`, narrow:true, body:`
+    <label class="chk"><input type="checkbox" id="sd" ${s.done?'checked':''}> Done</label>
+    <label class="f">Date<input type="date" id="sdt" value="${esc(s.date||today())}"></label>
+    <label class="f">Link (Drive, post URL, WhatsApp group…)<input id="sl" value="${esc(s.link||'')}" placeholder="https://"></label>
+    <label class="f">Note<textarea id="sn">${esc(s.note||'')}</textarea></label>${s.by?`<div class="small muted">Last updated by ${esc(s.by)}</div>`:''}`,
+    foot:`<button class="btn pri" id="ok">Save</button>`, onMount(el, close){
+      $('#ok',el).onclick = async ()=>{ b[grp] ||= {}; b[grp][key] = {done:$('#sd',el).checked, date:$('#sdt',el).value, link:$('#sl',el).value.trim(), note:$('#sn',el).value.trim(), by:Store.me.name}; await Store.save('brand', b); close(); };
+    }});
+}
+function wireSteps(m, perm){
+  $$('button.step', m).forEach(btn=>{
+    btn.onclick = async e => { const b = Store.get('brand', btn.dataset.id), g = btn.dataset.g, k = btn.dataset.k;
+      const label = [...PIPE,...DESIGN,...VIDEO].find(x=>x[0]===k)?.[1] || k;
+      if(e.altKey || e.shiftKey || e.detail===0){ return stepModal(b, g, k, label); }
+      b[g] ||= {}; const s = b[g][k] || {};
+      if(!s.done){ b[g][k] = {...s, done:true, date:s.date||today(), by:Store.me.name}; await Store.save('brand', b); }
+      else stepModal(b, g, k, label);
+    };
+    btn.oncontextmenu = e => { e.preventDefault(); const b = Store.get('brand', btn.dataset.id); stepModal(b, btn.dataset.g, btn.dataset.k, btn.title.split(' — ')[0]); };
+  });
+}
+function trackerFilters(m, id){
+  const f = state.filt;
+  return `<div class="filters"><input type="search" id="${id}" placeholder="Search brand…" value="${esc(f.q)}">
+    <select id="th"><option value="">All halls</option>${['1','2','3','Other'].map(h=>`<option value="${h}" ${f.hall===h?'selected':''}>${h==='Other'?'Other':'Hall '+h}</option>`).join('')}</select>
+    <select id="ts"><option value="">All brands</option><option value="any" ${f.sponsor==='any'?'selected':''}>Sponsors only</option></select>
+    <span class="muted small">Tap an empty box to tick it (date is saved). Tap a ticked box to add a link, note, or untick.</span></div>`;
+}
+function trackerList(){
+  const f = state.filt, q = f.q.toLowerCase();
+  return brands().filter(b=>isExhibitor(b) && (!f.hall||b.hall===f.hall) && (f.sponsor!=='any'||(b.sponsor&&b.sponsor!=='None')) && (!q||b.name.toLowerCase().includes(q)))
+    .sort((a,b)=>a.hall.localeCompare(b.hall)||a.name.localeCompare(b.name));
+}
+function wireTrackerFilters(m, id){
+  $('#'+id,m).oninput = e=>{ state.filt.q = e.target.value; const p=e.target.selectionStart; render(); const q=$('#'+id); q.focus(); try{q.setSelectionRange(p,p)}catch(_){} };
+  $('#th',m).onchange = e=>{ state.filt.hall = e.target.value; render(); };
+  $('#ts',m).onchange = e=>{ state.filt.sponsor = e.target.value; render(); };
+}
+function viewOnboarding(m){
+  const l = trackerList(), ed = can('pipe');
+  const done = k => l.filter(b=>b.pipe?.[k]?.done).length;
+  m.innerHTML = topbar('Onboarding & Reveals') + `
+  <div class="kpis">${PIPE.map(([k,lab])=>`<div class="kpi"><div class="l">${lab}</div><div class="v">${done(k)}<span class="muted" style="font-size:15px"> / ${l.length}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.length?done(k)/l.length*100:0}%"></i></div></div>`).join('')}</div>
+  ${trackerFilters(m,'oq')}
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall · booths</th>${PIPE.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th class="c">Progress</th></tr></thead><tbody>
+  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}</td><td class="small">${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
+  </tbody></table></div>`;
+  wireTop(m); wireTrackerFilters(m,'oq'); wireSteps(m);
+}
+function viewBranding(m){
+  const l = trackerList(), tab = state.brandTab, steps = tab==='design'?DESIGN:VIDEO, ed = can(tab);
+  const linkFields = tab==='design' ? [['fileLink','Design file (Drive)']] : [['rawLink','Raw footage (Drive)'],['editedLink','Edited video (Drive)'],['postedLinks','Posted links']];
+  m.innerHTML = topbar('Branding & Videos') + `
+  <div class="map-tools"><div class="seg"><button data-t="design" class="${tab==='design'?'on':''}">Expo branding designs</button><button data-t="video" class="${tab==='video'?'on':''}">Brand videos</button></div></div>
+  ${trackerFilters(m,'bq')}
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th>${steps.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th>Links & notes</th></tr></thead><tbody>
+  ${l.map(b=>{ const g = b[tab]||{}; return `<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div><div class="small muted">Hall ${esc(b.hall)} · ${esc(b.booths)}</div>${tierTag(b)}</td>${steps.map(([k,lab])=>stepCell(b,tab,k,lab,ed)).join('')}
+    <td style="min-width:220px">${linkFields.map(([k,lab])=> safeUrl(g[k]) ? `<a class="small" href="${esc(safeUrl(g[k]))}" target="_blank" rel="noopener">${lab}</a><br>` : (g[k]&&k==='postedLinks' ? g[k].split('\n').map(u=>safeUrl(u)?`<a class="small" href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/,'').slice(0,34))}</a>`:'').join('<br>')+'<br>' : '')).join('')}
+      ${g.notes?`<div class="small muted">${esc(g.notes)}</div>`:''}${ed?`<button class="btn sm" data-lk="${esc(b.id)}">${icon('link')}Links & notes</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">No brands.</div></td></tr>'}
+  </tbody></table></div>`;
+  wireTop(m); wireTrackerFilters(m,'bq'); wireSteps(m);
+  $$('.seg button',m).forEach(x=> x.onclick = ()=>{ state.brandTab = x.dataset.t; render(); });
+  $$('[data-lk]',m).forEach(btn=> btn.onclick = ()=>{ const b = Store.get('brand', btn.dataset.lk); const g = {...(b[tab]||{})};
+    modal({title:`${b.name} — ${tab==='design'?'design':'video'} links`, narrow:true,
+      body: linkFields.map(([k,lab])=> k==='postedLinks' ? `<label class="f">${lab} (one per line)<textarea data-k="${k}">${esc(g[k]||'')}</textarea></label>` : `<label class="f">${lab}<input data-k="${k}" value="${esc(g[k]||'')}" placeholder="https://"></label>`).join('') + `<label class="f">Notes<textarea data-k="notes">${esc(g.notes||'')}</textarea></label>`,
+      foot:`<button class="btn pri" id="ok">Save</button>`, onMount(el, close){ $('#ok',el).onclick = async ()=>{ $$('[data-k]',el).forEach(i=> g[i.dataset.k] = i.value.trim()); b[tab] = {...(b[tab]||{}), ...g}; await Store.save('brand', b); close(); }; }}); });
+}
+
+// ================= SOCIAL CALENDAR =================
+function postModal(p, date){
+  const isNew = !p; p = p ? {...p} : {id:Store.uid(), date:date||today(), time:'', title:'', brandId:'', category:'Exhibitor reveal', platforms:['Instagram','Facebook','LinkedIn'], driveLink:'', caption:'', status:'Planned', postedLinks:'', notes:''};
+  const ed = can('post'), bl = brands().sort((a,b)=>a.name.localeCompare(b.name));
+  modal({title: isNew?'New social post':(p.title||'Post'), body:`
+    <div class="grid3"><label class="f">1 · Date<input type="date" name="date" value="${esc(p.date)}"></label><label class="f">Time<input type="time" name="time" value="${esc(p.time)}"></label><label class="f">Status<select name="status">${['Planned','Ready','Posted'].map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></label></div>
+    <div class="grid3"><label class="f">Title<input name="title" value="${esc(p.title)}" placeholder="e.g. Welcome Sungrow"></label>
+      <label class="f">Brand (optional)<select name="brandId"><option value="">— none —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${p.brandId===b.id?'selected':''}>${esc(b.name)} (H${esc(b.hall)})</option>`).join('')}</select></label>
+      <label class="f">Type<select name="category">${CATS.map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select></label></div>
+    <div><div class="small muted" style="margin-bottom:4px">Platforms</div><div class="row">${PLATFORMS.map(x=>`<label class="chk"><input type="checkbox" data-pl="${x}" ${p.platforms?.includes(x)?'checked':''}>${x}</label>`).join('')}</div></div>
+    <label class="f">2 · Drive link (artwork / video)<input name="driveLink" value="${esc(p.driveLink)}" placeholder="https://drive.google.com/…"></label>
+    <label class="f"><span>3 · Caption <button type="button" class="btn sm ghost" id="cc">${icon('copy')}Copy</button></span><textarea name="caption" style="min-height:130px">${esc(p.caption)}</textarea></label>
+    <label class="f">4 · After posting — post links (one per line)<textarea name="postedLinks" placeholder="https://www.instagram.com/p/…">${esc(p.postedLinks)}</textarea></label>
+    <label class="f">Notes<input name="notes" value="${esc(p.notes)}"></label>
+    <div class="small muted">Marking an Exhibitor reveal / Final reveal / Brand video post as <b>Posted</b> also ticks that step for the brand in Onboarding.</div>`,
+    foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>`}<button class="btn pri" id="ok">Save</button>` : '',
+    onMount(el, close){
+      if(!ed) $$('input,select,textarea',el).forEach(i=>i.disabled=true);
+      $('#cc',el).onclick = ()=> UI.copyText(el.querySelector('[name=caption]').value);
+      $('#ok',el) && ($('#ok',el).onclick = async ()=>{
+        $$('[name]',el).forEach(i=> p[i.name] = i.value.trim()); p.platforms = $$('[data-pl]',el).filter(i=>i.checked).map(i=>i.dataset.pl);
+        if(!p.date){ toast('Pick a date'); return; }
+        await Store.save('post', p);
+        const pk = CAT_TO_PIPE[p.category], b = p.brandId && Store.get('brand', p.brandId);
+        if(p.status==='Posted' && pk && b && !b.pipe?.[pk]?.done){ b.pipe ||= {}; b.pipe[pk] = {done:true, date:p.date, link:(p.postedLinks||'').split('\n')[0]||p.driveLink, by:Store.me.name}; await Store.save('brand', b); }
+        close(); toast('Post saved'); });
+      $('#del',el) && ($('#del',el).onclick = async ()=>{ if(await confirmBox('Delete this post?')){ await Store.remove('post', p.id); close(); } });
+    }});
+}
+function viewSocial(m){
+  const st = S(); const base = state.calMonth || (()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); })(); state.calMonth = base;
+  const [Y, M] = base.split('-').map(Number), first = new Date(Y, M-1, 1), startDow = (first.getDay()+6)%7, dim = new Date(Y, M, 0).getDate();
+  const posts = Store.all('post'), f = state.filt;
+  const vis = posts.filter(p=>(!f.status||p.status===f.status));
+  const key = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const cells = []; for(let i=0;i<42;i++){ const d = new Date(Y, M-1, 1-startDow+i); cells.push(d); if(i>=35 && d.getMonth()!==M-1) break; }
+  const shift = k => { const d = new Date(Y, M-1+k, 1); state.calMonth = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); render(); };
+  const bn = id => Store.get('brand', id)?.name || '';
+  const listRows = [...vis].sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
+  m.innerHTML = topbar('Social Calendar', can('post')?`<button class="btn pri" id="np">${icon('plus')}New post</button>`:'') + `
+  <div class="map-tools"><div class="seg"><button data-v="month" class="${state.calView==='month'?'on':''}">Month</button><button data-v="list" class="${state.calView==='list'?'on':''}">List</button></div>
+    ${state.calView==='month'?`<button class="btn sm" id="pm">‹</button><h2 style="min-width:170px;text-align:center">${first.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2><button class="btn sm" id="nm">›</button><button class="btn sm" id="tm">Today</button><button class="btn sm" id="em">Expo month</button>`:''}
+    <span class="spacer"></span><select id="fs2" style="width:auto"><option value="">All statuses</option>${['Planned','Ready','Posted'].map(s=>`<option ${f.status===s?'selected':''}>${s}</option>`).join('')}</select>
+    <span class="small muted">${posts.filter(p=>p.status==='Posted').length} posted · ${posts.filter(p=>p.status!=='Posted').length} to go</span></div>
+  ${state.calView==='month' ? `<div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dh">${d}</div>`).join('')}
+    ${cells.map(d=>{ const k = key(d), ps = vis.filter(p=>p.date===k).sort((a,b)=>(a.time||'').localeCompare(b.time||'')), expo = k>=st.eventStart && k<=st.eventEnd;
+      return `<div class="d ${d.getMonth()!==M-1?'out':''} ${k===today()?'today':''}" data-d="${k}"><span class="n">${d.getDate()}</span>${expo?'<div class="ev expo">Expo day</div>':''}${ps.map(p=>`<div class="ev ${esc(p.status)}" data-p="${esc(p.id)}" title="${esc(p.title||p.category)}">${p.time?esc(p.time)+' ':''}${esc(p.title||bn(p.brandId)||p.category)}</div>`).join('')}</div>`; }).join('')}</div>`
+  : `<div class="tbl-wrap"><table class="t"><thead><tr><th>Date</th><th>Title</th><th>Brand</th><th>Type</th><th>Platforms</th><th>Drive</th><th>Caption</th><th>Status</th><th>Posted links</th></tr></thead><tbody>
+    ${listRows.map(p=>`<tr data-p="${esc(p.id)}" style="cursor:pointer"><td style="white-space:nowrap">${esc(fmtShort(p.date))} ${esc(p.time||'')}</td><td class="bname">${esc(p.title)}</td><td>${esc(bn(p.brandId))}</td><td class="small">${esc(p.category)}</td><td class="small">${esc((p.platforms||[]).join(', '))}</td><td>${safeUrl(p.driveLink)?`<a href="${esc(safeUrl(p.driveLink))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Drive</a>`:''}</td><td class="small" style="max-width:280px">${esc((p.caption||'').slice(0,90))}${(p.caption||'').length>90?'…':''}</td><td><span class="tag ${esc(p.status)}">${esc(p.status)}</span></td><td class="small">${(p.postedLinks||'').split('\n').filter(safeUrl).map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">link</a>`).join(' ')}</td></tr>`).join('') || '<tr><td colspan="9"><div class="empty">No posts yet.</div></td></tr>'}</tbody></table></div>`}`;
+  wireTop(m);
+  $$('.seg button',m).forEach(x=> x.onclick = ()=>{ state.calView = x.dataset.v; render(); });
+  $('#pm',m) && ($('#pm',m).onclick = ()=>shift(-1)); $('#nm',m) && ($('#nm',m).onclick = ()=>shift(1));
+  $('#tm',m) && ($('#tm',m).onclick = ()=>{ state.calMonth=null; render(); });
+  $('#em',m) && ($('#em',m).onclick = ()=>{ state.calMonth = st.eventStart.slice(0,7); render(); });
+  $('#fs2',m).onchange = e=>{ f.status = e.target.value; render(); };
+  $('#np',m) && ($('#np',m).onclick = ()=> postModal());
+  $$('[data-p]',m).forEach(x=> x.onclick = e=>{ e.stopPropagation(); postModal(Store.get('post', x.dataset.p)); });
+  $$('.cal .d .n',m).forEach(x=> x.onclick = ()=> can('post') && postModal(null, x.parentElement.dataset.d));
+}
+
+// ================= DOCUMENTS =================
+function viewDocuments(m){
+  const st = S(), t = state.docType, bl = brands().sort((a,b)=>a.name.localeCompare(b.name));
+  if(!state.docData) state.docData = Docs.defaults(t, Store.get('brand', state.docBrand), st);
+  const d = state.docData;
+  const field = ([k, lab, kind]) => {
+    if(kind==='bool') return `<label class="chk"><input type="checkbox" data-f="${k}" ${d[k]?'checked':''}>${lab}</label>`;
+    if(kind==='area') return `<label class="f">${lab}<textarea data-f="${k}" style="min-height:110px">${esc(d[k])}</textarea></label>`;
+    if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
+    if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
+    if(kind==='cur') return `<label class="f">${lab}<select data-f="${k}">${['PKR','USD'].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
+    if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab}</div>${(d.items||[]).map((it,i)=>`<div class="row" style="align-items:flex-start;margin-bottom:6px"><textarea data-it="${i}" data-ik="desc" style="flex:1;min-height:58px">${esc(it.desc)}</textarea><input data-it="${i}" data-ik="amount" value="${esc(it.amount)}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
+    return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
+  };
+  const hist = Store.all('doc').sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  m.innerHTML = topbar('Documents') + `
+  <div class="docs-layout"><div class="panel">
+    <div class="doctype">${Object.entries(Docs.TYPES).map(([k,v])=>`<button data-t="${k}" class="${k===t?'on':''}">${v.label}</button>`).join('')}</div>
+    <div class="doc-form">
+      <label class="f">Fill from exhibitor<select id="db"><option value="">— choose a brand —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${state.docBrand===b.id?'selected':''}>${esc(b.name)} · H${esc(b.hall)} · ${esc(b.booths)}</option>`).join('')}</select></label>
+      <div class="sec-t">Details (all editable)</div>
+      <div class="grid2">${Docs.F.common.map(field).join('')}</div>
+      ${Docs.F[t].map(field).join('')}
+      <div class="small muted">Logo, bank details, signature and stamp come from Settings.</div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="dpdf">${icon('dl')}Download PDF</button><button class="btn" id="dsave">Save to history</button><button class="btn ghost" id="dreset">Reset</button></div>
+  </div>
+  <div class="doc-preview-wrap" id="pw"><div class="doc-scale" id="pv">${Docs.render(t, d, st)}</div></div></div>
+  <div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Document history</h2><span class="muted small">${hist.length} saved</span></div>
+  <div class="tbl-wrap" style="max-height:420px"><table class="t"><thead><tr><th>Type</th><th>No.</th><th>Brand / company</th><th class="num">Amount</th><th>Date</th><th>By</th><th></th></tr></thead><tbody>
+  ${hist.map(h=>`<tr><td>${esc(Docs.TYPES[h.type]?.label)}</td><td>${esc(h.data.number||'')}</td><td class="bname">${esc(h.data.company)}</td><td class="num">${h.data.amount?money(h.data.amount,h.data.currency):''}</td><td>${esc(UI.fmtDMY(h.data.date))}</td><td class="small">${esc(h.createdBy||h.updatedBy||'')}</td><td style="white-space:nowrap"><button class="btn sm" data-open="${esc(h.id)}">Open</button> <button class="btn sm danger" data-rm="${esc(h.id)}" aria-label="Delete">${icon('trash')}</button></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Downloaded documents are saved here automatically.</div></td></tr>'}
+  </tbody></table></div></div>`;
+  wireTop(m);
+  const pv = $('#pv',m), pw = $('#pw',m);
+  const scale = () => { const page = pv.firstElementChild; if(!page) return; const k = Math.min(1, (pw.clientWidth-36)/page.offsetWidth); pv.style.transform = `scale(${k})`; pv.style.height = page.offsetHeight*k+'px'; pv.style.width = page.offsetWidth*k+'px'; };
+  const refresh = () => { pv.innerHTML = Docs.render(t, d, st); scale(); };
+  scale(); new ResizeObserver(scale).observe(pw);
+  $$('.doctype button',m).forEach(b=> b.onclick = ()=>{ state.docType = b.dataset.t; state.docData = null; render(); });
+  $('#db',m).onchange = e=>{ state.docBrand = e.target.value; state.docData = null; render(); };
+  $$('[data-f]',m).forEach(i=> i.addEventListener(i.type==='checkbox'||i.tagName==='SELECT'?'change':'input', ()=>{ d[i.dataset.f] = i.type==='checkbox' ? i.checked : i.value; refresh(); }));
+  $$('[data-it]',m).forEach(i=> i.addEventListener('input', ()=>{ d.items[+i.dataset.it][i.dataset.ik] = i.value; refresh(); }));
+  $$('[data-rmit]',m).forEach(b=> b.onclick = ()=>{ d.items.splice(+b.dataset.rmit,1); render(); });
+  $('#addit',m) && ($('#addit',m).onclick = ()=>{ d.items.push({desc:'',amount:''}); render(); });
+  $('#dreset',m).onclick = ()=>{ state.docData = null; render(); };
+  const saveHist = async () => {
+    const rec = {id: d._docId || Store.uid(), type:t, brandId:state.docBrand, data:{...d}, createdBy:Store.me.name}; d._docId = rec.id;
+    const existing = Store.get('doc', rec.id); if(existing) rec.createdAt = existing.createdAt;
+    await Store.save('doc', rec, true);
+    if(!existing && t==='invoice' && String(d.number)===String(st.invoiceNext)) await Store.saveSettings({invoiceNext: +st.invoiceNext+1});
+    else if(!existing && t==='contract') await Store.saveSettings({contractNext: +st.contractNext+1});
+  };
+  $('#dsave',m).onclick = async ()=>{ await saveHist(); toast('Saved to history'); render(); };
+  $('#dpdf',m).onclick = async ()=>{
+    toast('Creating PDF…');
+    const holder = document.createElement('div'); holder.style.cssText='position:fixed;left:-10000px;top:0'; holder.innerHTML = Docs.render(t, d, st); document.body.appendChild(holder);
+    try{ await Promise.all([...holder.querySelectorAll('img')].map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r;})));
+      if(document.fonts) await document.fonts.ready;
+      const blob = await Docs.toPDF(holder);
+      const name = `${Docs.TYPES[t].label.replace(/ /g,'-')}${d.number?'-'+d.number:''}-${(d.brandName||d.company||'blank').replace(/[^A-Za-z0-9]+/g,'-')}.pdf`;
+      await UI.saveFile(blob, name); await saveHist(); render();
+    }catch(e){ console.error(e); toast('PDF failed: '+e.message); } finally{ holder.remove(); }
+  };
+  $$('[data-open]',m).forEach(b=> b.onclick = ()=>{ const h = Store.get('doc', b.dataset.open); state.docType = h.type; state.docBrand = h.brandId||''; state.docData = {...h.data, _docId:h.id}; render(); window.scrollTo(0,0); });
+  $$('[data-rm]',m).forEach(b=> b.onclick = async ()=>{ if(await confirmBox('Delete this document from history?')) await Store.remove('doc', b.dataset.rm); });
+}
+
+// ================= TEAM =================
+async function viewTeam(m){
+  m.innerHTML = topbar('Team & Roles') + '<div class="panel"><div class="empty">Loading…</div></div>'; wireTop(m);
+  let users = []; try{ users = await Store.listUsers(); }catch(e){ m.querySelector('.panel').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if(route!=='team') return;
+  const roleSel = (u) => `<select data-role="${esc(u.id)}" style="width:auto">${Object.entries(Store.ROLES).map(([k,v])=>`<option value="${k}" ${u.role===k?'selected':''}>${v.label}</option>`).join('')}</select>`;
+  m.innerHTML = topbar('Team & Roles', Store.LIVE?'':`<button class="btn pri" id="nu">${icon('plus')}Add team member</button>`) + `
+  <div class="panel"><div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Can do</th><th></th></tr></thead><tbody>
+  ${users.map(u=>`<tr><td class="bname">${esc(u.name)}</td><td>${esc(u.email)}</td><td>${roleSel(u)}</td><td class="small muted">${esc(Store.ROLES[u.role]?.desc||'')}</td><td style="white-space:nowrap">${Store.LIVE?'':`<button class="btn sm" data-ed="${esc(u.id)}">${icon('edit')}Edit</button> `}${u.id!==Store.me.id?`<button class="btn sm danger" data-rm="${esc(u.id)}">${Store.LIVE?'Block':'Remove'}</button>`:''}</td></tr>`).join('')}
+  </tbody></table></div>
+  <p class="small muted" style="margin:12px 0 0">${Store.LIVE ? 'New people open the website link, choose “Create an account”, and appear here as “Waiting for approval”. Pick their role and they can sign in. “Block” sets someone back to waiting.' : 'Demo mode: these logins only exist in this browser. Go live (README step 1) for real online accounts.'}</p></div>
+  <div class="panel"><h3 style="margin-bottom:8px">What each role sees</h3>${Object.entries(Store.ROLES).filter(([k])=>k!=='pending').map(([k,v])=>`<div class="small" style="padding:5px 0;border-bottom:1px solid #eef1ea"><b>${v.label}</b> — ${NAV.filter(n=>n.roles.includes(k)).map(n=>n.label).join(', ')}</div>`).join('')}</div>`;
+  wireTop(m);
+  $$('[data-role]',m).forEach(s=> s.onchange = async ()=>{ const u = users.find(x=>x.id===s.dataset.role); if(u.id===Store.me.id && s.value!=='admin' && !(await confirmBox('Remove your own admin access?','Yes, change'))){ s.value='admin'; return; } await Store.saveUser({...u, role:s.value}); toast('Role updated'); });
+  $$('[data-rm]',m).forEach(b=> b.onclick = async ()=>{ const u = users.find(x=>x.id===b.dataset.rm); if(await confirmBox(`${Store.LIVE?'Block':'Remove'} ${u.name}?`)){ await Store.deleteUser(u.id); viewTeam(m); } });
+  const ed = u => modal({title:u?'Edit team member':'Add team member', narrow:true, body:`<label class="f">Name<input id="un" value="${esc(u?.name||'')}"></label><label class="f">Email (login)<input id="ue" type="email" value="${esc(u?.email||'')}"></label><label class="f">Password<input id="up" value="${esc(u?.password||'')}"></label><label class="f">Role<select id="ur">${Object.entries(Store.ROLES).filter(([k])=>k!=='pending').map(([k,v])=>`<option value="${k}" ${u?.role===k?'selected':''}>${v.label}</option>`).join('')}</select></label>`,
+    foot:`<button class="btn pri" id="ok">Save</button>`, onMount(el, close){ $('#ok',el).onclick = async ()=>{ try{ await Store.saveUser({...(u||{}), id:u?.id||Store.uid(), name:$('#un',el).value.trim(), email:$('#ue',el).value.trim(), password:$('#up',el).value, role:$('#ur',el).value}); close(); viewTeam(m); }catch(e){ toast(e.message); } }; }});
+  $('#nu',m) && ($('#nu',m).onclick = ()=> ed());
+  $$('[data-ed]',m).forEach(b=> b.onclick = ()=> ed(users.find(x=>x.id===b.dataset.ed)));
+}
+
+// ================= SETTINGS =================
+function viewSettings(m){
+  const st = S();
+  const inp = (k, lab, type='text') => `<label class="f">${lab}<input data-s="${k}" type="${type}" value="${esc(st[k])}"></label>`;
+  const imgSlot = (k, lab, def) => `<div class="logo-drop"><div class="prev">${st[k]||def?`<img src="${esc(st[k]||def)}" alt="">`:'<span class="small muted">none</span>'}</div><div><b class="small">${lab}</b><div class="row" style="margin-top:6px"><label class="btn sm">${icon('up')}Upload<input type="file" accept="image/*" data-img="${k}" hidden></label>${st[k]?`<button class="btn sm" data-imgrm="${k}">Use default</button>`:''}</div></div></div>`;
+  m.innerHTML = topbar('Settings', `<button class="btn pri" id="ssave">Save settings</button>`) + `
+  <div class="panel"><h2 style="margin-bottom:12px">Event</h2><div class="grid3">${inp('eventName','Event name')}${inp('eventShort','Short name (documents)')}${inp('eventDates','Dates (as printed)')}${inp('eventStart','First day','date')}${inp('eventEnd','Last day','date')}${inp('venue','Venue')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Organizer & signatories</h2><div class="grid3">${inp('orgName','Organization')}${inp('address','Address')}${inp('email','Email')}${inp('phone1','Phone 1')}${inp('phone2','Phone 2')}${inp('website','Website')}${inp('signName','Signatory name (invoice, booking form, contract)')}${inp('signTitle','Signatory title')}${inp('pmName','Project manager (confirmation letter)')}${inp('pmTitle','PM title')}${inp('pmPhone','PM phone')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Bank & numbering</h2><div class="grid3">${inp('bankName','Bank')}${inp('accTitle','Account title')}${inp('accNo','Account no.')}${inp('iban','IBAN')}${inp('swift','SWIFT')}${inp('invoiceNext','Next invoice no.','number')}${inp('contractNext','Next contract no.','number')}${inp('boothSqm','SQM per booth','number')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Default terms</h2><div class="grid3">
+    <label class="f">Invoice terms<textarea data-s="invoiceTerms" style="min-height:140px">${esc(st.invoiceTerms)}</textarea></label>
+    <label class="f">Booking form terms<textarea data-s="bookingTerms" style="min-height:140px">${esc(st.bookingTerms)}</textarea></label>
+    <label class="f">Contract terms<textarea data-s="contractTerms" style="min-height:140px">${esc(st.contractTerms)}</textarea></label></div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Sponsorship packages</h2><div class="grid4">${SPONSORS.map(t=>`<label class="f">${t}<input data-pk="${t}" value="${esc(st.packages?.[t]||'')}" placeholder="price / what's included"></label>`).join('')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Logo, signature & stamp</h2><div class="grid4">${imgSlot('logo','Event logo',ASSET('assets/logo.png'))}${imgSlot('signature','Signature ('+esc(st.signName)+')',ASSET('assets/signature.png'))}${imgSlot('stamp','Company stamp',ASSET('assets/stamp.png'))}${imgSlot('pmSignature','PM signature (letter)','')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:6px">Backup</h2><p class="small muted" style="margin:0 0 10px">Download everything as one file, or restore it (also how you move demo data to the live server).</p>
+    <div class="row"><button class="btn" id="bx">${icon('dl')}Download backup</button><label class="btn">${icon('up')}Restore backup<input type="file" accept=".json" id="bi" hidden></label><button class="btn" id="seed">Re-load starter brands from hall plans</button></div></div>`;
+  wireTop(m);
+  const patch = {};
+  $$('[data-s]',m).forEach(i=> i.addEventListener('input', ()=> patch[i.dataset.s] = i.type==='number' ? +i.value : i.value));
+  $$('[data-pk]',m).forEach(i=> i.addEventListener('input', ()=>{ patch.packages = {...(patch.packages||st.packages||{}), [i.dataset.pk]: i.value}; }));
+  $$('[data-img]',m).forEach(i=> i.onchange = async e=>{ const f = e.target.files[0]; if(!f) return; await Store.saveSettings({...patch, [i.dataset.img]: await UI.readImage(f, i.dataset.img==='logo'?600:500)}); toast('Image saved'); });
+  $$('[data-imgrm]',m).forEach(b=> b.onclick = async ()=>{ await Store.saveSettings({[b.dataset.imgrm]:''}); });
+  $('#ssave',m).onclick = async ()=>{ await Store.saveSettings(patch); toast('Settings saved'); };
+  $('#bx',m).onclick = ()=> UI.saveFile(new Blob([Store.exportAll()],{type:'application/json'}), `expo-backup-${today()}.json`);
+  $('#bi',m).onchange = async e=>{ const f = e.target.files[0]; if(!f) return; try{ const n = await Store.importAll(await f.text()); toast(`Restored ${n} records`); }catch(err){ toast(err.message); } };
+  $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans again? Brands with the same name in the same hall are skipped.','Load')){ const have = new Set(brands().map(b=>b.hall+'|'+b.name.toLowerCase())); for(const [h,n,bo,ex] of SEED_BRANDS){ if(!have.has(h+'|'+n.toLowerCase())) await Store.save('brand', Store.newBrand({name:n,hall:h,booths:bo,status:'Booked',...(ex||{})}), true); } render(); toast('Done'); } };
+}
+
+const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, team:viewTeam, settings:viewSettings};
+
+// re-render on data change (but never while a modal is open, so typing isn't lost)
+let pend = false;
+Store.onChange(()=>{ if(!Store.me || !$('#main')) return; if(document.querySelector('.modal-bg')){ pend = true; return; } if(route==='documents' || route==='settings' || route==='team') return; render(); });
+new MutationObserver(()=>{ if(pend && !document.querySelector('.modal-bg')){ pend=false; route!=='documents' && route!=='settings' && render(); } }).observe(document.body, {childList:true});
+
+(async function boot(){
+  app.innerHTML = `<div class="login"><div class="login-card"><img src="${ASSET('assets/logo.png')}" alt=""><p class="sub">Loading…</p></div></div>`;
+  try{ await Store.init(); }catch(e){ console.error(e); return renderLogin('Could not reach the database: '+e.message); }
+  Store.me ? start() : renderLogin();
+})();
+})();
