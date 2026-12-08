@@ -152,6 +152,69 @@ function viewDashboard(m){
   wireTop(m);
 }
 
+// ================= FILES & DOCUMENTS PER EXHIBITOR =================
+const FILE_CATS = ['Signed contract','Signed booking form','Invoice','Confirmation letter','Payment slip','Cheque / receipt','Design file','Other'];
+const fmtSize = n => n>1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(n/1024))+' KB';
+async function renderDocBlob(rec){
+  const holder = document.createElement('div'); holder.style.cssText='position:fixed;left:-10000px;top:0'; holder.innerHTML = Docs.render(rec.type, rec.data, S()); document.body.appendChild(holder);
+  try{ await Promise.all([...holder.querySelectorAll('img')].map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r;}))); if(document.fonts) await document.fonts.ready; return await Docs.toPDF(holder); }
+  finally{ holder.remove(); }
+}
+const docFileName = rec => `${Docs.TYPES[rec.type].label.replace(/ /g,'-')}${rec.data.number?'-'+rec.data.number:''}-${(rec.data.brandName||rec.data.company||'blank').replace(/[^A-Za-z0-9]+/g,'-')}.pdf`;
+async function downloadItem(kind, id){
+  const rec = Store.get(kind, id); if(!rec) return;
+  toast('Preparing download…');
+  try{
+    if(kind==='file') return await UI.saveFile(await Store.getBlob(rec), rec.name);
+    const blob = rec.pdf ? await Store.getBlob(rec.pdf) : await renderDocBlob(rec);
+    await UI.saveFile(blob, docFileName(rec));
+  }catch(e){ console.error(e); toast('Download failed: '+e.message); }
+}
+async function deleteItem(kind, id){
+  const rec = Store.get(kind, id); if(!rec) return false;
+  if(!(await confirmBox(`Delete ${kind==='file'?rec.name:Docs.TYPES[rec.type]?.label+' '+(rec.data?.number||'')}?`))) return false;
+  await Store.dropBlob(kind==='file'?rec:rec.pdf); await Store.remove(kind, id); return true;
+}
+function uploadModal(brandId, onDone){
+  const bl = brands().sort((a,b)=>a.name.localeCompare(b.name));
+  modal({title:'Upload a file', narrow:true, body:`
+    <label class="f">Exhibitor<select id="ub"><option value="">— choose —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${b.id===brandId?'selected':''}>${esc(b.name)} · H${esc(b.hall)}</option>`).join('')}</select></label>
+    <label class="f">What is it?<select id="uc">${FILE_CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+    <label class="f">File (PDF, image, Word, Excel…) — you can pick several<input type="file" id="uf" multiple></label>
+    <label class="f">Note (optional)<input id="un" placeholder="e.g. advance payment 1 of 2"></label><div id="ust" class="small muted"></div>`,
+    foot:`<button class="btn pri" id="ugo">${icon('up')}Upload</button>`, onMount(el, close){
+      $('#ugo',el).onclick = async ()=>{
+        const bId = $('#ub',el).value, files = [...$('#uf',el).files];
+        if(!bId){ toast('Choose the exhibitor'); return; } if(!files.length){ toast('Choose a file'); return; }
+        $('#ugo',el).disabled = true;
+        try{ for(const [i,f] of files.entries()){ $('#ust',el).textContent = `Uploading ${i+1} of ${files.length}: ${f.name}`;
+            const ref = await Store.putBlob(f, f.name);
+            await Store.save('file', {id:Store.uid(), brandId:bId, name:f.name, category:$('#uc',el).value, mime:f.type, size:f.size, note:$('#un',el).value.trim(), createdBy:Store.me.name, ...ref}); }
+          close(); toast(files.length>1?files.length+' files uploaded':'File uploaded'); onDone && onDone();
+        }catch(e){ $('#ust',el).textContent = 'Upload failed: '+e.message; $('#ugo',el).disabled = false; }
+      };
+    }});
+}
+// All documents + uploads, newest first. brandId optional.
+function itemsFor(brandId){
+  const docs = Store.all('doc').filter(d=>!brandId || d.brandId===brandId).map(d=>({kind:'doc', id:d.id, brandId:d.brandId, date:d.createdAt, label:Docs.TYPES[d.type]?.label||d.type, ref:d.data?.number||'', name:docFileName(d), amount:d.data?.amount?money(d.data.amount,d.data.currency):'', by:d.createdBy||d.updatedBy||'', src:'Made here', rec:d}));
+  const files = Store.all('file').filter(f=>!brandId || f.brandId===brandId).map(f=>({kind:'file', id:f.id, brandId:f.brandId, date:f.createdAt, label:f.category, ref:'', name:f.name, amount:'', by:f.createdBy||'', src:'Uploaded · '+fmtSize(f.size||0), note:f.note, rec:f}));
+  return [...docs, ...files].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+function itemsTable(list, {showBrand=false, canEdit=false}={}){
+  if(!list.length) return '<div class="empty" style="padding:18px">No documents or files yet.</div>';
+  return `<div class="tbl-wrap" style="max-height:360px"><table class="t"><thead><tr><th>Document</th>${showBrand?'<th>Exhibitor</th>':''}<th>File</th><th class="num">Amount</th><th>Date</th><th>By</th><th></th></tr></thead><tbody>
+  ${list.map(x=>`<tr><td><b>${esc(x.label)}</b>${x.ref?' '+esc(x.ref):''}<div class="small muted">${esc(x.src)}</div></td>${showBrand?`<td class="bname">${esc(Store.get('brand',x.brandId)?.name||x.rec.data?.company||'—')}</td>`:''}
+    <td class="small" style="max-width:240px;overflow-wrap:anywhere">${esc(x.name)}${x.note?`<div class="muted">${esc(x.note)}</div>`:''}</td><td class="num">${x.amount}</td><td style="white-space:nowrap">${esc(x.date?new Date(x.date).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'')}</td><td class="small">${esc(x.by)}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-dl="${x.kind}:${esc(x.id)}">${icon('dl')}Download</button>${x.kind==='doc'&&can('docs')?` <button class="btn sm" data-open="${esc(x.id)}">Open</button>`:''}${canEdit?` <button class="btn sm danger" data-rmi="${x.kind}:${esc(x.id)}" aria-label="Delete">${icon('trash')}</button>`:''}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function wireItems(el, after){
+  $$('[data-dl]',el).forEach(b=> b.onclick = ()=>{ const [k,id] = b.dataset.dl.split(':'); downloadItem(k,id); });
+  $$('[data-rmi]',el).forEach(b=> b.onclick = async ()=>{ const [k,id] = b.dataset.rmi.split(':'); if(await deleteItem(k,id)) after && after(); });
+  $$('[data-open]',el).forEach(b=> b.onclick = ()=>{ const h = Store.get('doc', b.dataset.open); document.querySelector('.modal-bg')?.remove(); state.docType = h.type; state.docBrand = h.brandId||''; state.docData = {...h.data, _docId:h.id}; if(location.hash==='#documents') render(); else location.hash='documents'; window.scrollTo(0,0); });
+}
+
 // ================= BRAND MODAL =================
 function brandModal(b, prefill){
   const isNew = !b; b = b ? structuredClone(b) : Store.newBrand(prefill||{});
@@ -195,7 +258,8 @@ function brandModal(b, prefill){
       <label class="f">Received<input name="received" value="${esc(b.received)}" inputmode="decimal"></label>
       <label class="f">Balance<input id="bal" disabled></label>
     </div>
-    <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>`;
+    <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
+    ${isNew?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
     foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
     onMount(el, close){
@@ -222,6 +286,9 @@ function brandModal(b, prefill){
       });
       el.querySelector('[data-del]')?.addEventListener('click', async ()=>{ if(await confirmBox(`Delete ${b.name}? This removes it from the map and lists.`)){ await Store.remove('brand', b.id); close(); toast('Deleted'); } });
       el.querySelector('[data-doc]')?.addEventListener('click', ()=>{ close(); state.docBrand=b.id; state.docData=null; location.hash='documents'; });
+      el.querySelector('[data-doc2]')?.addEventListener('click', ()=>{ close(); state.docBrand=b.id; state.docData=null; location.hash='documents'; });
+      const files = () => { const box = $('#bfiles',el); if(!box) return; box.innerHTML = itemsTable(itemsFor(b.id), {canEdit:can('docs')||can('brand')}); wireItems(box, files); };
+      files(); el.querySelector('[data-up]')?.addEventListener('click', ()=> uploadModal(b.id, files));
     }});
 }
 
@@ -307,14 +374,14 @@ function viewExhibitors(m){
     ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM · ${money(sumA.reduce((s,b)=>s+num(b.amount),0))}</span>
   </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${th('amount','Amount','num')}${th('received','Received','num')}${th('balance','Balance','num')}${th('pipe','Onboarding')}</tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${th('amount','Amount','num')}${th('received','Received','num')}${th('balance','Balance','num')}${th('pipe','Onboarding')}<th class="num">Files</th></tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="muted">—</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
     <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     <td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>
-    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td></tr>`; }).join('') || `<tr><td colspan="13"><div class="empty">No brands match these filters.</div></td></tr>`}
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td><td class="num">${itemsFor(b.id).length||''}</td></tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
   </tbody></table></div>`;
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
@@ -492,8 +559,7 @@ function viewDocuments(m){
     if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab}</div>${(d.items||[]).map((it,i)=>`<div class="row" style="align-items:flex-start;margin-bottom:6px"><textarea data-it="${i}" data-ik="desc" style="flex:1;min-height:58px">${esc(it.desc)}</textarea><input data-it="${i}" data-ik="amount" value="${esc(it.amount)}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
   };
-  const hist = Store.all('doc').sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  m.innerHTML = topbar('Documents') + `
+    m.innerHTML = topbar('Documents') + `
   <div class="docs-layout"><div class="panel">
     <div class="doctype">${Object.entries(Docs.TYPES).map(([k,v])=>`<button data-t="${k}" class="${k===t?'on':''}">${v.label}</button>`).join('')}</div>
     <div class="doc-form">
@@ -506,10 +572,11 @@ function viewDocuments(m){
     <div class="row" style="margin-top:12px"><button class="btn pri" id="dpdf">${icon('dl')}Download PDF</button><button class="btn" id="dsave">Save to history</button><button class="btn ghost" id="dreset">Reset</button></div>
   </div>
   <div class="doc-preview-wrap" id="pw"><div class="doc-scale" id="pv">${Docs.render(t, d, st)}</div></div></div>
-  <div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Document history</h2><span class="muted small">${hist.length} saved</span></div>
-  <div class="tbl-wrap" style="max-height:420px"><table class="t"><thead><tr><th>Type</th><th>No.</th><th>Brand / company</th><th class="num">Amount</th><th>Date</th><th>By</th><th></th></tr></thead><tbody>
-  ${hist.map(h=>`<tr><td>${esc(Docs.TYPES[h.type]?.label)}</td><td>${esc(h.data.number||'')}</td><td class="bname">${esc(h.data.company)}</td><td class="num">${h.data.amount?money(h.data.amount,h.data.currency):''}</td><td>${esc(UI.fmtDMY(h.data.date))}</td><td class="small">${esc(h.createdBy||h.updatedBy||'')}</td><td style="white-space:nowrap"><button class="btn sm" data-open="${esc(h.id)}">Open</button> <button class="btn sm danger" data-rm="${esc(h.id)}" aria-label="Delete">${icon('trash')}</button></td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Downloaded documents are saved here automatically.</div></td></tr>'}
-  </tbody></table></div></div>`;
+  <div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Saved documents & uploaded files</h2>
+    <select id="hf" style="width:auto"><option value="">All exhibitors</option>${bl.map(b=>`<option value="${esc(b.id)}" ${state.histBrand===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select>
+    <button class="btn" id="hup">${icon('up')}Upload file</button></div>
+  <div id="hist">${itemsTable(itemsFor(state.histBrand||''), {showBrand:true, canEdit:true})}</div>
+  <p class="small muted" style="margin:10px 0 0">Every document you download or save is kept here and on the exhibitor’s card${Store.LIVE?' (the exact PDF is stored)':''}. Upload signed contracts, payment slips and other files the same way.</p></div>`;
   wireTop(m);
   const pv = $('#pv',m), pw = $('#pw',m);
   const scale = () => { const page = pv.firstElementChild; if(!page) return; const k = Math.min(1, (pw.clientWidth-36)/page.offsetWidth); pv.style.transform = `scale(${k})`; pv.style.height = page.offsetHeight*k+'px'; pv.style.width = page.offsetWidth*k+'px'; };
@@ -529,7 +596,7 @@ function viewDocuments(m){
     if(!existing && t==='invoice' && String(d.number)===String(st.invoiceNext)) await Store.saveSettings({invoiceNext: +st.invoiceNext+1});
     else if(!existing && t==='contract') await Store.saveSettings({contractNext: +st.contractNext+1});
   };
-  $('#dsave',m).onclick = async ()=>{ await saveHist(); toast('Saved to history'); render(); };
+  $('#dsave',m).onclick = async ()=>{ await saveHist(); toast('Saved to the exhibitor’s documents'); render(); };
   $('#dpdf',m).onclick = async ()=>{
     toast('Creating PDF…');
     const holder = document.createElement('div'); holder.style.cssText='position:fixed;left:-10000px;top:0'; holder.innerHTML = Docs.render(t, d, st); document.body.appendChild(holder);
@@ -537,11 +604,14 @@ function viewDocuments(m){
       if(document.fonts) await document.fonts.ready;
       const blob = await Docs.toPDF(holder);
       const name = `${Docs.TYPES[t].label.replace(/ /g,'-')}${d.number?'-'+d.number:''}-${(d.brandName||d.company||'blank').replace(/[^A-Za-z0-9]+/g,'-')}.pdf`;
-      await UI.saveFile(blob, name); await saveHist(); render();
+      await UI.saveFile(blob, name); await saveHist();
+      if(Store.LIVE){ try{ const rec = Store.get('doc', d._docId); await Store.dropBlob(rec.pdf); rec.pdf = await Store.putBlob(blob, name); await Store.save('doc', rec, true); }catch(e){ console.warn('PDF copy not stored', e); } }
+      render();
     }catch(e){ console.error(e); toast('PDF failed: '+e.message); } finally{ holder.remove(); }
   };
-  $$('[data-open]',m).forEach(b=> b.onclick = ()=>{ const h = Store.get('doc', b.dataset.open); state.docType = h.type; state.docBrand = h.brandId||''; state.docData = {...h.data, _docId:h.id}; render(); window.scrollTo(0,0); });
-  $$('[data-rm]',m).forEach(b=> b.onclick = async ()=>{ if(await confirmBox('Delete this document from history?')) await Store.remove('doc', b.dataset.rm); });
+  wireItems($('#hist',m), ()=>render());
+  $('#hf',m).onchange = e=>{ state.histBrand = e.target.value; render(); };
+  $('#hup',m).onclick = ()=> uploadModal(state.histBrand || state.docBrand, ()=>render());
 }
 
 // ================= TEAM =================
@@ -598,7 +668,7 @@ const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibito
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)
 let pend = false;
-Store.onChange(()=>{ if(!Store.me || !$('#main')) return; if(document.querySelector('.modal-bg')){ pend = true; return; } if(route==='documents' || route==='settings' || route==='team') return; render(); });
+Store.onChange(()=>{ if(!Store.me || !$('#main')) return; if(document.querySelector('.modal-bg')){ pend = true; return; } if(route==='settings' || route==='team') return; render(); });
 new MutationObserver(()=>{ if(pend && !document.querySelector('.modal-bg')){ pend=false; route!=='documents' && route!=='settings' && render(); } }).observe(document.body, {childList:true});
 
 (async function boot(){

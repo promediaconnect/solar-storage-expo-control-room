@@ -69,3 +69,18 @@ create policy "admin/expo/forms delete" on public.records for delete
 do $$ begin
   alter publication supabase_realtime add table public.records;
 exception when duplicate_object then null; end $$;
+
+-- 6) Private file storage for invoices, contracts, booking forms, letters, payment slips
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('files', 'files', false, 52428800)   -- 50 MB per file
+on conflict (id) do nothing;
+
+drop policy if exists "team reads files" on storage.objects;
+create policy "team reads files" on storage.objects for select
+  using (bucket_id = 'files' and public.my_role() in ('admin','expo','forms','design','social'));
+drop policy if exists "team uploads files" on storage.objects;
+create policy "team uploads files" on storage.objects for insert
+  with check (bucket_id = 'files' and public.my_role() in ('admin','expo','forms','design','social'));
+drop policy if exists "team deletes files" on storage.objects;
+create policy "team deletes files" on storage.objects for delete
+  using (bucket_id = 'files' and public.my_role() in ('admin','expo','forms','social'));

@@ -11,7 +11,7 @@ One website for the whole 2027 expo team (9–11 April 2027, Lahore Expo Centre)
 | **Onboarding & Reveals** | Per brand: WhatsApp group → Exhibitor/logo post → Final reveal post → Brand video (“we’re joining”), with date, link and note |
 | **Branding & Videos** | Expo branding design checklist (artwork received → design → approved → printed → installed) and brand video checklist (raw → edited → approved → posted), with Drive and posted links |
 | **Social Calendar** | Month / list view. Each post: 1 date, 2 Drive link, 3 caption (copy button), 4 posted links after posting. Posting a reveal/video post ticks the brand’s onboarding step automatically |
-| **Documents** | Invoice, Booking Form, Confirmation Letter, Contract in the Solar & Storage designs. Pick a brand → everything fills in (editable) → Download PDF. Invoice numbers count up automatically, history is kept |
+| **Documents** | Invoice, Booking Form, Confirmation Letter, Contract in the Solar & Storage designs. Pick a brand → everything fills in (editable) → Download PDF. Invoice numbers count up automatically. Every document made is saved on that exhibitor, and you can upload files too (signed contracts, payment slips, receipts) — all downloadable again from the exhibitor’s card or the Documents page |
 | **Team & Roles** | Admin · Expo/Floor plan · Forms & Accounts · Design & Video · Social Media — each person only sees their screens |
 | **Settings** | Event details, signatory (Areesha Shahzad, Head of Marketing), bank details, terms, sponsorship packages, logo / signature / stamp, backup & restore |
 
@@ -47,7 +47,7 @@ Bank account no., IBAN, SWIFT, the signature and the company stamp are **not** s
 3. Everyone else opens the link → **Create an account** → they show as “Waiting for approval” → admin sets their role in **Team & Roles**.
 
 ### Where is the data saved?
-In your Supabase database (PostgreSQL, hosted). Logos, signature and stamp are stored inside the records (resized small). Use **Settings → Download backup** regularly; the same file restores everything (and moves demo data to the live site).
+In your Supabase database (PostgreSQL, hosted). Logos, signature and stamp are stored inside the records (resized small). Generated PDFs and uploaded files go to a private Supabase Storage bucket called `files` (created by `schema.sql`, 1 GB free). Use **Settings → Download backup** regularly; the same file restores everything (and moves demo data to the live site).
 
 ## Files
 ```

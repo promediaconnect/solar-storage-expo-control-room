@@ -183,6 +183,26 @@ const Store = {
   },
 
   // ---------- backup ----------
+  // ---------- files (PDFs, scans, slips) ----------
+  // LIVE: private Supabase Storage bucket "files". DEMO: kept inside the record (small files only).
+  async putBlob(blob, name){
+    if(LIVE){
+      const safe = String(name).replace(/[^A-Za-z0-9._-]+/g,'-').slice(-80);
+      const path = `${new Date().getFullYear()}/${uid()}-${safe}`;
+      const { error } = await sb.storage.from('files').upload(path, blob, {contentType: blob.type || 'application/octet-stream'});
+      if(error) throw error; return {path};
+    }
+    if(blob.size > 1.5*1024*1024) throw new Error('Demo mode keeps files up to 1.5 MB. Go live (Supabase) for bigger files.');
+    const dataUrl = await new Promise((res,rej)=>{ const fr = new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(blob); });
+    return {dataUrl};
+  },
+  async getBlob(ref){
+    if(ref.path && LIVE){ const { data, error } = await sb.storage.from('files').download(ref.path); if(error) throw error; return data; }
+    if(ref.dataUrl){ return await (await fetch(ref.dataUrl)).blob(); }
+    throw new Error('File not available');
+  },
+  async dropBlob(ref){ if(ref?.path && LIVE){ await sb.storage.from('files').remove([ref.path]); } },
+
   exportAll(){ return JSON.stringify({exportedAt:new Date().toISOString(), records:Object.values(mem.records)}, null, 1); },
   async importAll(json){
     const d = JSON.parse(json); if(!Array.isArray(d.records)) throw new Error('Not a backup file');
