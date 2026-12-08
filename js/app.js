@@ -53,18 +53,37 @@ function renderLogin(msg=''){
       <div id="lerr" class="small" style="color:var(--red)">${esc(msg)}</div>
       <button class="btn pri" style="justify-content:center">Sign in</button>
     </form>
-    ${live ? `<p class="small muted" style="margin:14px 0 0">New team member? <a href="#" id="su">Create an account</a> — an admin then gives you your role.</p>`
-    : `<p class="small muted" style="margin:16px 0 4px">Demo mode — data stays in this browser. Tap a team member to sign in:</p>
-      <div class="demo-users">${[['Areesha Shahzad','areesha@solarstoragepakistan.com','admin123','Admin'],['Hamzah Hameed','hamzah@solarstoragepakistan.com','expo123','Expo / Floor plan'],['Forms Team','forms@solarstoragepakistan.com','forms123','Forms & Accounts'],['Design Team','design@solarstoragepakistan.com','design123','Design & Video'],['Social Media Team','social@solarstoragepakistan.com','social123','Social Media']].map(u=>`<button type="button" data-u="${u[1]}" data-p="${u[2]}"><b>${u[0]}</b><small>${u[3]}</small></button>`).join('')}</div>`}
+    <p class="small" style="margin:12px 0 0"><a href="#" id="fp">Forgot password?</a></p>
+    ${live ? `<p class="small muted" style="margin:10px 0 0">New team member? <a href="#" id="su">Create an account</a> — an admin then gives you your role.</p>`
+    : `<p class="small muted" style="margin:10px 0 0">Demo mode — data stays in this browser only.</p>`}
   </div></div>`;
   $('#lf').onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); await doLogin(f.get('email'), f.get('password')); };
-  $$('.demo-users button').forEach(b=> b.onclick = () => doLogin(b.dataset.u, b.dataset.p));
+  $('#fp').onclick = e => { e.preventDefault(); forgotModal(); };
   const su = $('#su'); if(su) su.onclick = e => { e.preventDefault(); signupModal(); };
 }
 async function doLogin(email, pw){
   try{ $('#lerr') && ($('#lerr').textContent='Signing in…'); await Store.login(email, pw); start(); }
   catch(e){ renderLogin(e.message || 'Could not sign in'); }
 }
+function forgotModal(){
+  if(Store.LIVE){
+    modal({title:'Reset your password', narrow:true, body:`<label class="f">Your email<input id="fe" type="email"></label><div id="fst" class="small muted">We’ll email you a link. Open it on this device and choose a new password.</div>`,
+      foot:`<button class="btn pri" id="fgo">Send reset link</button>`, onMount(el, close){
+        $('#fgo',el).onclick = async ()=>{ try{ await Store.resetPassword($('#fe',el).value.trim()); $('#fst',el).textContent = 'Sent. Check your inbox (and spam).'; }catch(e){ $('#fst',el).textContent = e.message; } }; }});
+  } else {
+    modal({title:'Reset the admin login', narrow:true, body:`<p style="margin:0">In demo mode logins live only in this browser. This puts the admin login back to the default (shown after reset). Your exhibitors and documents are kept.</p>`,
+      foot:`<button class="btn pri" id="fgo">Reset admin login</button>`, onMount(el, close){
+        $('#fgo',el).onclick = async ()=>{ await Store.resetPassword(); close();
+          modal({title:'Admin login reset', narrow:true, body:`<p style="margin:0">Email: <b>areesha@solarstoragepakistan.com</b><br>Password: <b>admin123</b></p><p class="small muted" style="margin:8px 0 0">After signing in, change it with “Change password” at the bottom of the menu.</p>`}); }; }});
+  }
+}
+function setPasswordModal(title='Choose a new password'){
+  modal({title, narrow:true, body:`<label class="f">New password (min 6)<input id="np1" type="password" autocomplete="new-password"></label><label class="f">Repeat it<input id="np2" type="password" autocomplete="new-password"></label><div id="nst" class="small" style="color:var(--red)"></div>`,
+    foot:`<button class="btn pri" id="ngo">Save password</button>`, onMount(el, close){
+      $('#ngo',el).onclick = async ()=>{ const a = $('#np1',el).value, b = $('#np2',el).value; if(a!==b){ $('#nst',el).textContent='The two passwords don’t match'; return; }
+        try{ await Store.changePassword(a); close(); toast('Password changed'); }catch(e){ $('#nst',el).textContent = e.message; } }; }});
+}
+Store.onRecovery = () => setTimeout(()=> setPasswordModal('Set your new password'), 300);
 function signupModal(){
   modal({title:'Create your account', narrow:true, body:`<label class="f">Full name<input id="sn"></label><label class="f">Email<input id="se" type="email"></label><label class="f">Password (min 6)<input id="sp" type="password"></label><div id="serr" class="small" style="color:var(--red)"></div>`,
     foot:`<button class="btn pri" id="sgo">Create account</button>`, onMount(el, close){
@@ -84,8 +103,9 @@ function start(){
   app.innerHTML = `<div class="shell"><aside class="side" id="side">
     <div class="brand"><img src="${esc(S().logo||ASSET('assets/logo.png'))}" alt=""><b>Expo Control Room<br><span style="font-weight:400;color:#bcd3bc">${esc(S().eventDates)}</span></b></div>
     ${nav.map(n=>`<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`).join('')}
-    <div class="who"><b>${esc(me.name)}</b><span class="role">${esc(Store.ROLES[me.role]?.label||me.role)}</span><br><button class="btn sm" id="logout" style="background:transparent;color:#dfe9df;border-color:#ffffff33">${icon('logout')}Sign out</button></div>
+    <div class="who"><b>${esc(me.name)}</b><span class="role">${esc(Store.ROLES[me.role]?.label||me.role)}</span><br><div class="row" style="gap:6px"><button class="btn sm" id="chpw" style="background:transparent;color:#dfe9df;border-color:#ffffff33">Change password</button><button class="btn sm" id="logout" style="background:transparent;color:#dfe9df;border-color:#ffffff33">${icon('logout')}Sign out</button></div></div>
   </aside><main class="main" id="main"></main></div>`;
+  $('#chpw').onclick = ()=> setPasswordModal();
   $('#logout').onclick = async()=>{ await Store.logout(); location.hash=''; renderLogin(); };
   window.onhashchange = () => go(location.hash.slice(1));
   go(location.hash.slice(1));

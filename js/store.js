@@ -34,6 +34,10 @@ const DEFAULT_SETTINGS = {
   logo:'', signature:'', stamp:'', seeded:false
 };
 
+function defaultUsers(){ return [
+  {id:uid(), name:'Areesha Shahzad', email:'areesha@solarstoragepakistan.com', role:'admin', password:'admin123'},
+  {id:uid(), name:'Hamzah Hameed', email:'hamzah@solarstoragepakistan.com', role:'expo', password:'expo123'}
+]; }
 let mem = {records:{}, users:[]};   // id -> {id,kind,data}
 let listeners = [];
 let sb = null, me = null;
@@ -50,20 +54,12 @@ const Store = {
   async init(){
     if(LIVE){
       sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+      sb.auth.onAuthStateChange(ev => { if(ev==='PASSWORD_RECOVERY') Store.onRecovery && Store.onRecovery(); });
       const { data } = await sb.auth.getSession();
       if(data.session){ await Store._loadProfile(data.session.user); }
     } else {
       lsLoad();
-      if(!mem.users.length){
-        mem.users = [
-          {id:uid(), name:'Areesha Shahzad', email:'areesha@solarstoragepakistan.com', role:'admin', password:'admin123'},
-          {id:uid(), name:'Hamzah Hameed', email:'hamzah@solarstoragepakistan.com', role:'expo', password:'expo123'},
-          {id:uid(), name:'Forms Team', email:'forms@solarstoragepakistan.com', role:'forms', password:'forms123'},
-          {id:uid(), name:'Design Team', email:'design@solarstoragepakistan.com', role:'design', password:'design123'},
-          {id:uid(), name:'Social Media Team', email:'social@solarstoragepakistan.com', role:'social', password:'social123'}
-        ];
-        lsSave();
-      }
+      if(!mem.users.length){ mem.users = defaultUsers(); lsSave(); }
       try{ const sid = sessionStorage.getItem('ssp_me') || localStorage.getItem('ssp_me'); if(sid) me = mem.users.find(u=>u.id===sid) || null; }catch(e){}
     }
     if(me) await Store._afterLogin();
@@ -134,6 +130,18 @@ const Store = {
     if(error) throw error;
     if(!data.session) return 'confirm';
     await Store._loadProfile(data.user); await Store._afterLogin(); return me;
+  },
+  async resetPassword(email){
+    if(LIVE){ const { error } = await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin + location.pathname}); if(error) throw error; return 'sent'; }
+    // demo: put back the admin login in this browser (keeps all other data)
+    const d = defaultUsers()[0], u = mem.users.find(x=>x.role==='admin');
+    if(u){ u.email = d.email; u.password = d.password; } else mem.users.unshift(d);
+    lsSave(); return 'reset';
+  },
+  async changePassword(pw){
+    if(!pw || pw.length < 6) throw new Error('Use at least 6 characters');
+    if(LIVE){ const { error } = await sb.auth.updateUser({password:pw}); if(error) throw error; return; }
+    const u = mem.users.find(x=>x.id===me.id); u.password = pw; lsSave();
   },
   async logout(){
     if(LIVE) await sb.auth.signOut(); else { try{ localStorage.removeItem('ssp_me'); }catch(e){} }
