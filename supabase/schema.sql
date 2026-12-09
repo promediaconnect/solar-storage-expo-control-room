@@ -41,6 +41,10 @@ language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid()
 $$;
 
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.my_role() from public, anon;
+grant execute on function public.my_role() to authenticated;
+
 -- 4) Security rules
 alter table public.profiles enable row level security;
 alter table public.records  enable row level security;
@@ -57,12 +61,12 @@ create policy "team reads records" on public.records for select
   using (public.my_role() in ('admin','expo','forms','design','social'));
 drop policy if exists "team writes records" on public.records;
 create policy "team writes records" on public.records for insert
-  with check (public.my_role() in ('admin','expo','forms','design','social') and (kind <> 'settings' or public.my_role() = 'admin' or public.my_role() = 'forms'));
+  with check (public.my_role() in ('admin','expo','forms','design','social'));
 drop policy if exists "team updates records" on public.records;
 create policy "team updates records" on public.records for update
   using (public.my_role() in ('admin','expo','forms','design','social'));
-drop policy if exists "admin/expo/forms delete" on public.records;
-create policy "admin/expo/forms delete" on public.records for delete
+drop policy if exists "team deletes records" on public.records;
+create policy "team deletes records" on public.records for delete
   using (public.my_role() in ('admin','expo','forms','social'));
 
 -- 5) Live updates: everyone sees changes instantly
