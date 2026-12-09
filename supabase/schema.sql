@@ -28,7 +28,9 @@ language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles(id, email, name, role)
   values (new.id, new.email, coalesce(new.raw_user_meta_data->>'name', new.email),
-          case when (select count(*) from public.profiles) = 0 then 'admin' else 'pending' end);
+          case when lower(new.email) = 'info.promedia0@gmail.com' then 'admin'   -- owner account
+               when (select count(*) from public.profiles where role = 'admin') = 0 then 'admin'
+               else 'pending' end);
   return new;
 end $$;
 drop trigger if exists on_auth_user_created on auth.users;
