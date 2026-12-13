@@ -150,16 +150,16 @@ async function svgToCanvas(markup, scale=2, H=1284){
   const blob = new Blob([markup], {type:'image/svg+xml'}); const url = URL.createObjectURL(blob);
   const img = new Image(); img.decoding='sync';
   await new Promise((res, rej)=>{ img.onload=res; img.onerror=rej; img.src=url; });
-  const c = document.createElement('canvas'); c.width=W*scale; c.height=H*scale;
-  const g = c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
+  const c = document.createElement('canvas'); c.width=Math.round(W*scale); c.height=Math.round(H*scale);
+  const g = c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.imageSmoothingQuality='high'; g.drawImage(img,0,0,c.width,c.height);
   URL.revokeObjectURL(url); return c;
 }
 
 // One hall as a high-resolution JPG image (3200 px wide)
 async function exportJPG(h, brands, {showLogos=false}={}){
   const H = SZ(h)[1];
-  const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2, H);
-  return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.92));
+  const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
+  return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.93));
 }
 
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
@@ -169,7 +169,7 @@ async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
   for(const h of halls){
     if(!first) pdf.addPage(); first=false;
     const H = SZ(h)[1];
-    const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2, H);
+    const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2.5, H);
     const k = Math.min(pw/W, ph/H), iw=W*k, ih=H*k;
     pdf.addImage(c.toDataURL('image/jpeg', .9), 'JPEG', (pw-iw)/2, (ph-ih)/2, iw, ih);
   }
