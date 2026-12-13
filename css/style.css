@@ -178,6 +178,11 @@ table.t td.c,table.t th.c{text-align:center}
 .modal-bg{position:fixed;inset:0;background:#0b1f1188;display:grid;place-items:start center;padding:4vh 12px;z-index:100;overflow:auto}
 .modal{background:#fff;border-radius:16px;width:min(860px,100%);box-shadow:0 30px 80px #0005}
 .modal.narrow{width:min(480px,100%)}
+.modal.wide{width:min(1100px,100%)}
+.viewer{background:#e9edf1;border-radius:10px;padding:18px;display:flex;justify-content:center;overflow:auto;max-height:calc(100vh - 230px)}
+.viewer .doc-scale{transform-origin:top left;box-shadow:0 6px 24px #0002;background:#fff;flex:none}
+.viewer iframe{width:100%;height:calc(100vh - 270px);border:0;background:#fff;border-radius:6px}
+.viewer img{max-width:100%;height:auto;background:#fff}
 .modal-h{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}
 .modal-h h2{flex:1}
 .modal-b{padding:18px 20px;display:grid;gap:14px}

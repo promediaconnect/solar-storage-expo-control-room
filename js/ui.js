@@ -56,9 +56,9 @@ const icon = (n, cls='') => `<svg viewBox="0 0 24 24" fill="currentColor" class=
 function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(()=>t.remove(), 2600); }
 
 // modal({title, body (html), foot (html), narrow, onMount(el,close)}) -> close()
-function modal({title, body, foot='', narrow=false, onMount}){
+function modal({title, body, foot='', narrow=false, wide=false, onMount}){
   const bg = document.createElement('div'); bg.className='modal-bg';
-  bg.innerHTML = `<div class="modal ${narrow?'narrow':''}" role="dialog" aria-modal="true"><div class="modal-h"><h2>${esc(title)}</h2><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><div class="modal-b">${body}</div>${foot?`<div class="modal-f">${foot}</div>`:''}</div>`;
+  bg.innerHTML = `<div class="modal ${narrow?'narrow':''} ${wide?'wide':''}" role="dialog" aria-modal="true"><div class="modal-h"><h2>${esc(title)}</h2><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><div class="modal-b">${body}</div>${foot?`<div class="modal-f">${foot}</div>`:''}</div>`;
   document.body.appendChild(bg);
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if(e.key==='Escape') close(); };

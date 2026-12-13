@@ -191,6 +191,41 @@ async function downloadItem(kind, id){
     await UI.saveFile(blob, docFileName(rec));
   }catch(e){ console.error(e); toast('Download failed: '+e.message); }
 }
+// Opens a saved document or uploaded file in a popup on the same page
+function editDoc(h){ document.querySelectorAll('.modal-bg').forEach(x=>x.remove()); state.docType = h.type; state.docBrand = h.brandId||''; state.docData = {...h.data, _docId:h.id}; if(location.hash==='#documents') render(); else location.hash='documents'; window.scrollTo(0,0); }
+async function viewItem(kind, id){
+  const rec = Store.get(kind, id); if(!rec) return;
+  if(kind==='doc'){
+    const title = `${Docs.TYPES[rec.type]?.label||'Document'}${rec.data?.number?' #'+rec.data.number:''} · ${rec.data?.brandName||rec.data?.company||''}`;
+    modal({title, wide:true, body:`<div class="viewer" id="vw"><div class="doc-scale" id="vs">${Docs.render(rec.type, rec.data, S())}</div></div>`,
+      foot:`<button class="btn" data-c>Close</button>${can('docs')?'<button class="btn" data-e>Edit</button>':''}<button class="btn pri" data-d>${icon('dl')}Download PDF</button>`,
+      onMount(el, close){
+        const vw = el.querySelector('#vw'), vs = el.querySelector('#vs');
+        const fit = () => { const pg = vs.firstElementChild; if(!pg) return; const k = Math.min(1, (vw.clientWidth-36)/pg.offsetWidth); vs.style.transform = `scale(${k})`; vs.style.width = pg.offsetWidth*k+'px'; vs.style.height = pg.offsetHeight*k+'px'; };
+        fit(); requestAnimationFrame(fit); vs.querySelectorAll('img').forEach(im=> im.addEventListener('load', fit));
+        const ro = new ResizeObserver(fit); ro.observe(vw);
+        el.querySelector('[data-c]').onclick = close;
+        el.querySelector('[data-d]').onclick = ()=> downloadItem('doc', id);
+        el.querySelector('[data-e]') && (el.querySelector('[data-e]').onclick = ()=>{ ro.disconnect(); close(); editDoc(rec); });
+      }});
+    return;
+  }
+  // uploaded file: show PDFs and images inline, other types offer a download
+  const isPdf = /pdf/i.test(rec.mime||'') || /\.pdf$/i.test(rec.name||''), isImg = /^image\//i.test(rec.mime||'') || /\.(png|jpe?g|gif|webp|svg)$/i.test(rec.name||'');
+  let url = '';
+  const close = modal({title: rec.name||'File', wide:true, body:`<div class="viewer" id="vw"><div class="small muted" style="padding:30px">Loading…</div></div>`,
+    foot:`<button class="btn" data-c>Close</button><button class="btn pri" data-d>${icon('dl')}Download</button>`,
+    onMount(el, c){ el.querySelector('[data-c]').onclick = c; el.querySelector('[data-d]').onclick = ()=> downloadItem('file', id);
+      new MutationObserver((_, o)=>{ if(!el.isConnected){ url && URL.revokeObjectURL(url); o.disconnect(); } }).observe(document.body, {childList:true}); }});
+  const vw = document.querySelector('.modal-bg:last-child #vw'); if(!vw) return;
+  if(!isPdf && !isImg){ vw.innerHTML = `<div style="padding:30px;text-align:center">This file type can’t be previewed here.<br><span class="small muted">Use Download to open it.</span></div>`; return; }
+  try{
+    let blob = await Store.getBlob(rec);
+    if(isPdf && blob.type!=='application/pdf') blob = new Blob([blob], {type:'application/pdf'});
+    url = URL.createObjectURL(blob);
+    vw.innerHTML = isPdf ? `<iframe src="${url}" title="${esc(rec.name||'PDF')}"></iframe>` : `<img src="${url}" alt="${esc(rec.name||'')}">`;
+  }catch(e){ vw.innerHTML = `<div style="padding:30px">Could not load the file: ${esc(e.message)}</div>`; }
+}
 async function deleteItem(kind, id){
   const rec = Store.get(kind, id); if(!rec) return false;
   if(!(await confirmBox(`Delete ${kind==='file'?rec.name:Docs.TYPES[rec.type]?.label+' '+(rec.data?.number||'')}?`))) return false;
@@ -227,13 +262,13 @@ function itemsTable(list, {showBrand=false, canEdit=false}={}){
   return `<div class="tbl-wrap" style="max-height:360px"><table class="t"><thead><tr><th>Document</th>${showBrand?'<th>Exhibitor</th>':''}<th>File</th><th class="num">Amount</th><th>Date</th><th>By</th><th></th></tr></thead><tbody>
   ${list.map(x=>`<tr><td><b>${esc(x.label)}</b>${x.ref?' '+esc(x.ref):''}<div class="small muted">${esc(x.src)}</div></td>${showBrand?`<td class="bname">${esc(Store.get('brand',x.brandId)?.name||x.rec.data?.company||'—')}</td>`:''}
     <td class="small" style="max-width:240px;overflow-wrap:anywhere">${esc(x.name)}${x.note?`<div class="muted">${esc(x.note)}</div>`:''}</td><td class="num">${x.amount}</td><td style="white-space:nowrap">${esc(x.date?new Date(x.date).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'')}</td><td class="small">${esc(x.by)}</td>
-    <td style="white-space:nowrap"><button class="btn sm" data-dl="${x.kind}:${esc(x.id)}">${icon('dl')}Download</button>${x.kind==='doc'&&can('docs')?` <button class="btn sm" data-open="${esc(x.id)}">Open</button>`:''}${canEdit?` <button class="btn sm danger" data-rmi="${x.kind}:${esc(x.id)}" aria-label="Delete">${icon('trash')}</button>`:''}</td></tr>`).join('')}
+    <td style="white-space:nowrap"><button class="btn sm" data-view="${x.kind}:${esc(x.id)}">Open</button> <button class="btn sm" data-dl="${x.kind}:${esc(x.id)}">${icon('dl')}Download</button>${canEdit?` <button class="btn sm danger" data-rmi="${x.kind}:${esc(x.id)}" aria-label="Delete">${icon('trash')}</button>`:''}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
 function wireItems(el, after){
   $$('[data-dl]',el).forEach(b=> b.onclick = ()=>{ const [k,id] = b.dataset.dl.split(':'); downloadItem(k,id); });
   $$('[data-rmi]',el).forEach(b=> b.onclick = async ()=>{ const [k,id] = b.dataset.rmi.split(':'); if(await deleteItem(k,id)) after && after(); });
-  $$('[data-open]',el).forEach(b=> b.onclick = ()=>{ const h = Store.get('doc', b.dataset.open); document.querySelector('.modal-bg')?.remove(); state.docType = h.type; state.docBrand = h.brandId||''; state.docData = {...h.data, _docId:h.id}; if(location.hash==='#documents') render(); else location.hash='documents'; window.scrollTo(0,0); });
+  $$('[data-view]',el).forEach(b=> b.onclick = ()=>{ const [k,id] = b.dataset.view.split(':'); viewItem(k,id); });
 }
 
 // ================= BRAND MODAL =================
