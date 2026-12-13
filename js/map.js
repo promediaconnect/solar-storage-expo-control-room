@@ -25,6 +25,7 @@ const TIER = {
   Platinum:{fill:'#d5dae1', ink:'#2b3138', stroke:'#8b95a1'},
   Diamond: {fill:'#bfe7f8', ink:'#064e6e', stroke:'#4fb3df'},
   Gold:    {fill:'#ffe189', ink:'#5a4100', stroke:'#d9a400'},
+  Silver:  {fill:'#e4e7eb', ink:'#3a4048', stroke:'#a7aeb7'},
   None:    {fill:'#a9d98f', ink:'#0f3d1e', stroke:'#4f9a3a'},
   Feature: {fill:'#e7d6fb', ink:'#4c1d95', stroke:'#a78bfa'}
 };
@@ -64,7 +65,7 @@ for(const h of HALLS) PRINTED[h] = {};
 // a block is redrawn in the plan's style only when its booking differs (new / moved / renamed / sponsor changed).
 // opts: {hall, brands, selected:Set, showFree, showLogos, bg, fontCSS}
 const CELL = {g:'#c5dfa6', y:'#f8e76f'};
-const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start']};
+const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start'], Silver:['SILVER','#7b8591','start']};
 function blockCells([bx,by,bw,bh,grid]){ const out=[]; grid.forEach((row,ri)=>{ const cw=bw/row.length, ch=bh/grid.length; row.forEach((n,ci)=> out.push({n:String(n).toUpperCase(), raw:String(n), x:bx+ci*cw, y:by+ri*ch, w:cw, h:ch, ri, ci, rows:grid.length, cols:row.length})); }); return out; }
 function svg(opts){
   const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS=''} = opts;

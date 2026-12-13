@@ -25,7 +25,7 @@ const can = k => EDIT[k]?.includes(Store.me?.role);
 const PIPE = [['whatsapp','WhatsApp group'],['exhibitorPost','Exhibitor / logo post'],['finalReveal','Final reveal post'],['brandVideo','Brand video (joining)']];
 const DESIGN = [['brief','Logo / artwork received'],['designed','Design made'],['approved','Approved by brand'],['printed','Printed'],['installed','Installed at expo']];
 const VIDEO = [['raw','Raw footage received'],['edited','Edited'],['approved','Approved'],['posted','Posted']];
-const SPONSORS = ['Title','Platinum','Diamond','Gold'];
+const SPONSORS = ['Title','Platinum','Diamond','Gold','Silver'];
 const STATUSES = ['Lead','Booked','Confirmed','Cancelled'];
 const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','WhatsApp'];
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
