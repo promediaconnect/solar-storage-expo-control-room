@@ -33,7 +33,7 @@ function defaults(type, brand, S){
     contact:b.contact||'', designation:b.designation||'', phone:b.phone||'', email:b.email||'', address:b.address||'', ntn:b.ntn||''
   };
   if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
-    return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), terms:S.invoiceTerms, showSponsor:true}; }
+    return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
   if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
   if(type==='contract') return {...base, number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||''};
@@ -43,7 +43,7 @@ function defaults(type, brand, S){
 // Form field definitions per type: [key,label,kind]
 const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
-  invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
+  invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
   confirmation:[['title','Heading'],['salutation','Dear …']],
   contract:[['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
@@ -60,26 +60,32 @@ function invoice(d, S){
       <div style="line-height:1.45">${it.title?`<div style="font-size:19px;font-weight:700;color:#8bab2f">${esc(it.title)}</div>`:''}${it.desc?`<div style="font-size:19px;color:#555;white-space:pre-line">${esc(it.desc)}</div>`:''}</div>
       <div style="font-size:${compact?19:21}px;font-weight:700;color:#555;padding-right:42px;white-space:nowrap">${String(it.amount??'').trim()!==''?esc(d.currency)+' '+n0(it.amount):''}</div></div>`).join('');
   const showRec = d.showReceived ?? true;  // older saved invoices had no format option
-  const due = num(d.amount) - (showRec ? num(d.received) : 0);
-  const bank = [['Bank',S.bankName],['Account title',S.accTitle],['Account  no.',S.accNo],['IBAN',S.iban],['SWIFT',S.swift]].map(([k,v])=>`<tr><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:125px">${k}</td><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${esc(v)}</td></tr>`).join('');
+  // discount: a fixed amount ("50000") or a percentage of the total ("10%")
+  const dRaw = String(d.discount??'').trim(), disc = /%$/.test(dRaw) ? Math.round(num(d.amount)*num(dRaw)/100) : num(dRaw);
+  const net = num(d.amount) - disc;
+  const due = net - (showRec ? num(d.received) : 0);
+  const tight = disc>0 || items.length>3;   // more lines: tighten the lower part so it fits the page
+  const bpad = tight ? 5 : 8;
+  const bankRows = () => [['Bank',S.bankName],['Account title',S.accTitle],['Account  no.',S.accNo],['IBAN',S.iban],['SWIFT',S.swift]].map(([k,v])=>`<tr><td style="padding:${bpad}px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:125px">${k}</td><td style="padding:${bpad}px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${esc(v)}</td></tr>`).join('');
   return `<div class="page" data-fmt="a4" style="${PG(924,1308)}font-family:Inter,Arial,sans-serif;padding:0 70px">
   <img src="${esc(img(S,'logo'))}" style="position:absolute;left:68px;top:74px;width:282px">
   <div style="position:absolute;right:74px;top:84px;text-align:right;font-size:14.5px;color:#444;line-height:1.6">Invoice No. <b style="color:#111">${esc(d.number)}</b><br>Date <b style="color:#111">${esc(fmtLong(d.date))}</b></div>
   <div style="position:absolute;left:72px;top:238px;font-size:128px;font-weight:800;letter-spacing:-3px;color:#111;line-height:1">Invoice<span style="display:inline-block;width:22px;height:22px;border-radius:50%;background:#8bab2f;margin-left:6px"></span></div>
   <div style="position:absolute;left:73px;right:73px;top:412px;border-top:2.5px solid #111"></div>
   <div style="position:absolute;left:75px;top:444px;width:395px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">BILLED TO</div><div style="font-size:21px;font-weight:700;color:#222;margin-top:2px;line-height:1.25">${esc(d.company)}${tier}</div></div>
-  <div style="position:absolute;left:476px;top:444px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">TOTAL AMOUNT</div><div style="font-size:21px;font-weight:700;margin-top:2px">${esc(d.currency)} ${n0(d.amount)}</div></div>
+  <div style="position:absolute;left:476px;top:444px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">TOTAL AMOUNT</div><div style="font-size:21px;font-weight:700;margin-top:2px">${esc(d.currency)} ${n0(disc>0?net:d.amount)}</div></div>
   <div style="position:absolute;left:73px;right:75px;top:538px">
     <div style="font-size:21px;font-weight:700;padding:0 2px 10px;border-bottom:2px solid #e6e6e6">Description</div>${rows}
-    ${showRec?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:28px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>`:''}
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${showRec?4:56}px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">Total due</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(due)}</b></div>
-  </div>
-  <div style="position:absolute;left:74px;top:856px;width:420px">
+    ${disc>0?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px"><b style="font-size:15px">Subtotal</b><b style="font-size:21px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.amount)}</b></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px"><b style="font-size:15px;color:#8bab2f">${esc(d.discountLabel||'Discount')}${/%$/.test(dRaw)?' ('+esc(dRaw)+')':''}</b><b style="font-size:21px;color:#8bab2f;padding-right:42px">− ${esc(d.currency)} ${n0(disc)}</b></div>`:''}
+    ${showRec?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${disc>0?6:28}px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>`:''}
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${showRec?4:(disc>0?10:56)}px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">Total due</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(due)}</b></div>
+  <div style="width:420px;margin:${tight?22:(items.length>2?28:46)}px 0 0 1px">
     <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin-bottom:8px">PAYMENT — BANK TRANSFER</div>
-    <table style="width:100%;border-collapse:collapse;font-size:13.5px">${bank}</table>
-    <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin:40px 0 8px">TERMS &amp; CONDITIONS</div>
+    <table style="width:100%;border-collapse:collapse;font-size:13.5px">${bankRows()}</table>
+    <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin:${tight?16:40}px 0 8px">TERMS &amp; CONDITIONS</div>
     <ul style="margin:0;padding-left:24px;font-size:13px;color:#555;line-height:1.6">${lines(d.terms).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
-  </div>
+  </div></div>
   <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:632px;top:940px;width:220px;opacity:.95">
   <img src="${esc(img(S,'sign'))}" style="position:absolute;left:650px;top:1028px;width:135px">
   <div style="position:absolute;left:615px;width:233px;top:1120px;border-top:2px solid #111"></div>
