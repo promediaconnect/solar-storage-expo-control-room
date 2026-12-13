@@ -91,6 +91,14 @@ async function saveFile(blob, filename){
 }
 
 // Read an image file -> resized PNG/JPEG data URL (keeps database small)
+// Crops empty transparent margins so signatures, stamps and logos sit where the templates expect
+function trimCanvas(c){
+  try{ const g = c.getContext('2d'), {width:w, height:h} = c, a = g.getImageData(0,0,w,h).data; let x0=w, y0=h, x1=-1, y1=-1;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(a[(y*w+x)*4+3]>16){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+    if(x1<0 || (x0<3 && y0<3 && x1>w-4 && y1>h-4)) return c;
+    const o = document.createElement('canvas'); o.width = x1-x0+3; o.height = y1-y0+3; o.getContext('2d').drawImage(c, x0-1, y0-1, o.width, o.height, 0, 0, o.width, o.height); return o;
+  }catch(e){ return c; }
+}
 function readImage(file, max=420, type='image/png'){
   return new Promise((res, rej)=>{
     const fr = new FileReader();
@@ -98,7 +106,7 @@ function readImage(file, max=420, type='image/png'){
     fr.onload = () => { const img = new Image(); img.onload = () => {
       const k = Math.min(1, max/Math.max(img.width, img.height)); const c = document.createElement('canvas');
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      res(c.toDataURL(type, .9)); }; img.onerror = rej; img.src = fr.result; };
+      res(trimCanvas(c).toDataURL(type, .9)); }; img.onerror = rej; img.src = fr.result; };
     fr.readAsDataURL(file);
   });
 }

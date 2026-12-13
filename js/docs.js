@@ -106,8 +106,8 @@ function invoice(d, S){
     <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin:${tight?16:40}px 0 8px">TERMS &amp; CONDITIONS</div>
     <ul style="margin:0;padding-left:24px;font-size:13px;color:#555;line-height:1.6">${lines(d.terms).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
   </div></div>
-  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:632px;top:940px;width:220px;opacity:.95">
-  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:650px;top:1028px;width:135px">
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:692px;top:942px;width:160px;opacity:.9">
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:650px;top:1030px;width:134px">
   <div style="position:absolute;left:615px;width:233px;top:1120px;border-top:2px solid #111"></div>
   <div style="position:absolute;left:615px;width:233px;top:1134px;text-align:center"><div style="font-size:17px;font-weight:700">${esc(S.signName)}</div><div style="font-size:13px;letter-spacing:1.5px;color:#444">${esc(String(S.signTitle).toUpperCase())}</div></div>
   <div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#8bab2f;color:#fff;font-weight:700;font-size:16px;display:grid;place-items:center">${esc(S.email)}</div>
@@ -141,8 +141,8 @@ function booking(d, S){
     <div style="margin-top:10px">${box('NAME OF THE AUTHORIZED SIGNATORY',v('signatory'))}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;margin-top:10px">${box('DESIGNATION',v('signDesignation'))}${box('DATE (DD / MM / YYYY)',d.blank?'':esc(fmtDMY(d.signDate)))}</div>
   </div>
-  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:560px;top:1150px;width:148px">
-  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:712px;top:1118px;width:112px">
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:704px;top:1138px;width:88px;opacity:.9">
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:578px;top:1164px;width:140px">
   <div style="position:absolute;left:62px;width:345px;top:1228px;border-top:1px solid #bbb;text-align:center;font-size:11px;color:#555;padding-top:8px">Exhibitor - Signature &amp; Stamp</div>
   <div style="position:absolute;left:474px;width:346px;top:1228px;border-top:1px solid #bbb;text-align:center;font-size:11px;color:#555;padding-top:8px">${esc(S.signName)} — ${esc(S.signTitle)}, Solar &amp; Storage</div>
   <div style="position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(90deg,#f4d012,#9ccc3c 55%,#6db33f);display:grid;place-items:center;font-size:12px;font-weight:500;color:#1b2a10">${esc(S.eventShort)} &nbsp;•&nbsp; ${esc(S.eventDates.replace(/ · /g,' – ').replace(/^(\d+) – \d+ – /,'$1 – '))} &nbsp;•&nbsp; ${esc(S.venue.split(',')[0])}</div>
@@ -204,8 +204,8 @@ function contract(d, S){
     <ol style="margin:0;padding-left:20px">${lines(d.terms).map(t=>`<li style="margin-bottom:2px">${esc(t)}</li>`).join('')}</ol>
     <div style="margin-top:10px;font-size:11px;color:#555">Payment by bank transfer to ${esc(S.bankName)} · Account title ${esc(S.accTitle)} · Acc. ${esc(S.accNo)} · IBAN ${esc(S.iban)} · SWIFT ${esc(S.swift)}</div>
   </div>
-  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:250px;top:895px;width:140px;opacity:.95">
-  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:90px;top:945px;width:130px">
+  <img src="${esc(img(S,'stamp'))}" style="position:absolute;left:186px;top:893px;width:112px;opacity:.9">
+  <img src="${esc(img(S,'sign'))}" style="position:absolute;left:96px;top:950px;width:128px">
   <div style="position:absolute;left:73px;width:320px;top:1010px;border-top:2px solid #111;padding-top:8px"><div style="font-size:15px;font-weight:700">${esc(S.signName)}</div><div style="font-size:11.5px;letter-spacing:1.3px;color:#444">${esc(String(S.signTitle).toUpperCase())} · FOR THE ORGANIZER</div></div>
   <div style="position:absolute;right:73px;width:320px;top:1010px;border-top:2px solid #111;padding-top:8px"><div style="font-size:15px;font-weight:700">${esc(d.signatory)||'&nbsp;'}</div><div style="font-size:11.5px;letter-spacing:1.3px;color:#444">${esc(String(d.signDesignation||'').toUpperCase())||'SIGNATURE &amp; STAMP'} · FOR THE EXHIBITOR</div></div>
   <div style="position:absolute;left:0;right:0;bottom:0;height:44px;background:#8bab2f;color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center">${esc(S.email)} · ${esc(S.website)}</div>
