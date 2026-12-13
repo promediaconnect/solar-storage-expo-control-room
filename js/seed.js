@@ -1,5 +1,7 @@
 // Starting data, taken from the Hall 01/02/03 plans (updated 13 Dec 2026) and the DJDC + Accent Energy documents.
 // Loaded only once, when the database is empty. Everything is editable in the app.
+window.SEED_BOLD = ["Arm Power", "Ranesola", "Gotion", "Star Charge", "AC Newenergy", "SINNOVOA", "SBEON x HAIERX", "Cora Dawn x C&D", "FAMN SHINE", "Longi", "Solista", "PROSUME", "DCTC Solar"];
+window.SEED_CAPS = ["Solar Brain", "Nippon Energy", "Nizam Energy", "SBEON x HAIERX", "FAMN SHINE"];
 window.SEED_BRANDS = [
   // ---------------- HALL 01 ----------------
   ["1","Unicorn","19-20"],["1","NTN","113-114"],["1","Power Square","197-202"],

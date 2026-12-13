@@ -257,6 +257,7 @@ function brandModal(b, prefill){
       <label class="f">Area SQM (auto = booths × ${st.boothSqm})<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label>
     </div>
     <div id="bchk" class="small"></div>
+    <div class="row"><span class="small muted">Name on the map:</span><label class="chk"><input type="checkbox" name="labelBold" ${b.labelBold?'checked':''}>Bold</label><label class="chk"><input type="checkbox" name="labelCaps" ${b.labelCaps?'checked':''}>CAPITALS</label></div>
     <div class="grid3">
       <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
       <label class="f">Booking status<select name="status">${opt(STATUSES, b.status)}</select></label>
@@ -300,7 +301,7 @@ function brandModal(b, prefill){
       $('#lrm',el) && ($('#lrm',el).onclick = ()=>{ b.logo=''; $('#lp',el).innerHTML='<span class="small muted">No logo</span>'; });
       el.querySelector('[data-x2]')?.addEventListener('click', close);
       el.querySelector('[data-save]')?.addEventListener('click', async ()=>{
-        $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.value.trim());
+        $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.type==='checkbox' ? i.checked : i.value.trim());
         if(!b.name){ toast('Brand name is required'); f('name').focus(); return; }
         b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
         await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
@@ -318,7 +319,7 @@ function viewFloor(m){
   const h = state.hall, all = brands(), occ = HallMap.occupancy(all, h);
   const list = all.filter(b=>b.hall===h).sort((a,b)=>a.name.localeCompare(b.name));
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
-  m.innerHTML = topbar('Floor Plans', `<button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  m.innerHTML = topbar('Floor Plans', `<button class="btn" id="svg1" title="Vector file — opens in Adobe Illustrator">${icon('dl')}Hall ${h} vector (SVG)</button><button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
@@ -359,6 +360,8 @@ function viewFloor(m){
   };
   selbar();
   $('#pdf1',m).onclick = ()=> mapPDF([h]);
+  $('#svg1',m).onclick = async ()=>{ toast('Building vector file…');
+    try{ await UI.saveFile(await HallMap.exportSVG(h, brands(), {showLogos:state.showLogos}), `Solar-Storage-2027-Hall-${h}.svg`); }catch(e){ console.error(e); toast('Vector export failed: '+e.message); } };
   $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
     try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos}), `Solar-Storage-2027-Hall-${h}.jpg`); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);

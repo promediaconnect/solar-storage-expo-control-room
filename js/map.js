@@ -2,7 +2,9 @@
 (function(){
 const {esc, parseBooths} = UI;
 const HALLS = ['1','2','3'];
-const IMG = {1:ASSET('assets/hall1.jpg'), 2:ASSET('assets/hall2.jpg'), 3:ASSET('assets/hall3.jpg')};
+// Vector plans (sharp at any size). The booths, numbers, names and sponsor tags are drawn live on top.
+const VECTOR = true;
+const IMG = VECTOR ? {1:ASSET('assets/plan_1.svg'), 2:ASSET('assets/plan_2.svg'), 3:ASSET('assets/plan_3.svg')} : {1:ASSET('assets/hall1.jpg'), 2:ASSET('assets/hall2.jpg'), 3:ASSET('assets/hall3.jpg')};
 const SZ = h => (window.HALL_SIZE&&window.HALL_SIZE[h]) || [1600,1284];
 const W = 1600;
 
@@ -44,7 +46,7 @@ function boothCheck(brand, brands){
 
 function fitText(name, w, h, oneLine=false){
   // try one line and the best two-line split; keep whichever allows the larger text
-  const size = ls => Math.min(h*0.95/ls.length, w/(Math.max(...ls.map(l=>l.length))*0.62), 62);
+  const size = ls => Math.min(h*0.95/ls.length, w/(Math.max(...ls.map(l=>l.length))*0.7), 62);
   let best = {lines:[name], fs:size([name])};
   const words = String(name).split(/\s+/);
   if(!oneLine && words.length>1){
@@ -69,7 +71,7 @@ function svg(opts){
   const [, H] = SZ(hall), occ = occupancy(brands, hall), printed = PRINTED[hall];
   const blocks = window.HALL_BLOCKS[hall]||[], masks = window.HALL_MASKS?.[hall]||[];
   const live = brands.filter(b=>b.hall===hall && b.status!=='Cancelled');
-  const dirty = blocks.map(bl => blockCells(bl).some(c=>{
+  const dirty = VECTOR ? blocks.map(()=>true) : blocks.map(bl => blockCells(bl).some(c=>{
     const o = occ[c.n], p = printed[c.n];
     if(o && o.length>1) return true;
     const cur = o ? o[0] : null;
@@ -81,14 +83,14 @@ function svg(opts){
     return false;
   }));
   let s = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
-  if(fontCSS) s += `<style>${fontCSS}</style>`;
+  s += `<defs>${fontCSS?`<style>${fontCSS}</style>`:''}<filter id="bblur" x="-5%" y="-5%" width="115%" height="120%"><feGaussianBlur stdDeviation="1.6"/></filter></defs>`;
   s += `<image href="${esc(bg||IMG[hall])}" xlink:href="${esc(bg||IMG[hall])}" x="0" y="0" width="${W}" height="${H}"/>`;
   // printed sponsor tags belong to the block just above them: hide them only when that block is redrawn
-  masks.forEach(([x,y,w,h])=>{ const bi = blocks.findIndex(([bx,by,bw,bh])=> x+w/2>bx && x+w/2<bx+bw && y>=by+bh-4 && y<by+bh+20); if(bi>=0 && dirty[bi]) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`; });
+  if(!VECTOR) masks.forEach(([x,y,w,h])=>{ const bi = blocks.findIndex(([bx,by,bw,bh])=> x+w/2>bx && x+w/2<bx+bw && y>=by+bh-4 && y<by+bh+20); if(bi>=0 && dirty[bi]) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`; });
   // redrawn blocks: clean cover (hides the printed name, outline and shadow), shadow, cells, numbers
   blocks.forEach((bl, bi)=>{ if(!dirty[bi]) return; const [bx,by,bw,bh,grid,kind] = bl;
-    s += `<rect x="${bx-4}" y="${by-4}" width="${bw+12}" height="${bh+12}" fill="#fff"/>`;
-    s += `<rect x="${bx+3}" y="${by+3}" width="${bw}" height="${bh}" fill="#000" opacity=".18"/>`;
+    if(!VECTOR) s += `<rect x="${bx-4}" y="${by-4}" width="${bw+12}" height="${bh+12}" fill="#fff"/>`;
+    s += `<rect x="${bx+2.5}" y="${by+3}" width="${bw}" height="${bh}" fill="#000" opacity=".22" filter="url(#bblur)"/>`;
     s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${CELL[kind]}" stroke="#2f2f2f" stroke-width="1.4"/>`;
     blockCells(bl).forEach(c=>{
       s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none" stroke="#2f2f2f" stroke-width="0.8"/>`;
@@ -112,11 +114,12 @@ function svg(opts){
         s += `<image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${h-pad*2}" preserveAspectRatio="xMidYMid meet"/>`;
       } else {
         const L = vertical ? h : w, T = vertical ? w : h;
-        const {lines, fs} = fitText(b.name, L*0.9, T*0.62, vertical);
+        const nm = b.labelCaps ? String(b.name).toUpperCase() : b.name;
+        const {lines, fs} = fitText(nm, L*0.9, T*(b.labelBold?0.6:0.62), vertical);
         const lh = fs*1.05, rot = vertical ? (cx < 800 ? -90 : 90) : 0;
         s += `<g transform="translate(${cx} ${cy})${rot?` rotate(${rot})`:''}">`;
         lines.forEach((l,i)=>{ const y = (i-(lines.length-1)/2)*lh + fs*0.35;
-          s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="500" fill="#111" font-family="Poppins, Inter, Arial, sans-serif">${esc(l)}</text>`; });
+          s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${(b.labelBold?fs*0.94:fs).toFixed(1)}" font-weight="${b.labelBold?700:500}" fill="#111" font-family="Montserrat, Poppins, Arial, sans-serif">${esc(l)}</text>`; });
         s += `</g>`;
       }
       s += `</g>`;
@@ -142,7 +145,7 @@ let fontCSS = null;
 async function embedFonts(){
   if(fontCSS!==null) return fontCSS;
   try{ const f = async (n) => await UI.urlToDataURL(ASSET('fonts/'+n));
-    fontCSS = `@font-face{font-family:Poppins;font-weight:400;src:url(${await f('poppins-latin-400-normal.woff2')})}@font-face{font-family:Poppins;font-weight:500;src:url(${await f('poppins-latin-500-normal.woff2')})}`;
+    fontCSS = `@font-face{font-family:Montserrat;font-weight:500;src:url(${await f('montserrat-latin-500-normal.woff2')})}@font-face{font-family:Montserrat;font-weight:700;src:url(${await f('montserrat-latin-700-normal.woff2')})}@font-face{font-family:Inter;font-weight:400;src:url(${await f('inter-latin-400-normal.woff2')})}@font-face{font-family:Poppins;font-weight:700;src:url(${await f('poppins-latin-700-normal.woff2')})}@font-face{font-family:Poppins;font-weight:500;src:url(${await f('poppins-latin-500-normal.woff2')})}`;
   }catch(e){ fontCSS = ''; }
   return fontCSS;
 }
@@ -155,7 +158,18 @@ async function svgToCanvas(markup, scale=2, H=1284){
   URL.revokeObjectURL(url); return c;
 }
 
-// One hall as a high-resolution JPG image (3200 px wide)
+// One hall as an editable vector file (SVG: opens in Adobe Illustrator, Inkscape, browsers)
+async function exportSVG(h, brands, {showLogos=false}={}){
+  const [, H] = SZ(h);
+  const base = await (await fetch(IMG[h])).text();
+  const inner = base.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+  const live = svg({hall:h, brands, showLogos, bg:'data:,', fontCSS: await embedFonts()});
+  const liveInner = live.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace(/<image href="data:," [^>]*\/>/, '');
+  const out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W*3}" height="${H*3}"><g id="plan">${inner}</g><g id="booths">${liveInner.replace(/<rect class="cell"[^>]*fill="transparent"[^>]*\/>/g,'')}</g></svg>`;
+  return new Blob([out], {type:'image/svg+xml'});
+}
+
+// One hall as a high-resolution JPG image
 async function exportJPG(h, brands, {showLogos=false}={}){
   const H = SZ(h)[1];
   const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
@@ -188,5 +202,5 @@ async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
   return pdf.output('blob');
 }
 
-window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, bgData, svgToCanvas};
+window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, exportSVG, bgData, svgToCanvas};
 })();
