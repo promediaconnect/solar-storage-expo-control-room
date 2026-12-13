@@ -155,6 +155,13 @@ async function svgToCanvas(markup, scale=2, H=1284){
   URL.revokeObjectURL(url); return c;
 }
 
+// One hall as a high-resolution JPG image (3200 px wide)
+async function exportJPG(h, brands, {showLogos=false}={}){
+  const H = SZ(h)[1];
+  const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2, H);
+  return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.92));
+}
+
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
 async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
   const { jsPDF } = window.jspdf; const pdf = new jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
@@ -181,5 +188,5 @@ async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
   return pdf.output('blob');
 }
 
-window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, bgData, svgToCanvas};
+window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, bgData, svgToCanvas};
 })();

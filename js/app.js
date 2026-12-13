@@ -318,7 +318,7 @@ function viewFloor(m){
   const h = state.hall, all = brands(), occ = HallMap.occupancy(all, h);
   const list = all.filter(b=>b.hall===h).sort((a,b)=>a.name.localeCompare(b.name));
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
-  m.innerHTML = topbar('Floor Plans', `<button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  m.innerHTML = topbar('Floor Plans', `<button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
@@ -359,6 +359,8 @@ function viewFloor(m){
   };
   selbar();
   $('#pdf1',m).onclick = ()=> mapPDF([h]);
+  $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
+    try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos}), `Solar-Storage-2027-Hall-${h}.jpg`); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
 }
 async function mapPDF(halls){
