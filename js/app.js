@@ -122,7 +122,7 @@ function go(r){
 function render(){
   const m = $('#main'); if(!m) return;
   const keepScroll = window.scrollY;
-  VIEWS[route](m);
+  (VIEWS[route] || window.EXTRA_VIEWS?.[route])(m);
   if(document.activeElement===document.body) window.scrollTo(0, keepScroll);
 }
 function topbar(title, actions=''){
@@ -174,7 +174,7 @@ function viewDashboard(m){
 }
 
 // ================= FILES & DOCUMENTS PER EXHIBITOR =================
-const FILE_CATS = ['Signed contract','Signed booking form','Invoice','Confirmation letter','Payment slip','Cheque / receipt','Design file','Other'];
+const FILE_CATS = ['Signed contract','Signed booking form','Invoice','Confirmation letter','Payment slip','Cheque / receipt','Design file','OOH sites list','Bus list','Other'];
 const fmtSize = n => n>1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(n/1024))+' KB';
 async function renderDocBlob(rec){
   const holder = document.createElement('div'); holder.style.cssText='position:fixed;left:-10000px;top:0'; holder.innerHTML = Docs.render(rec.type, rec.data, S()); document.body.appendChild(holder);
@@ -734,6 +734,15 @@ function viewSettings(m){
   $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans that are missing? Brands already in the list are not changed.','Load')){ const n = await Store.seed(); render(); toast(n+' brands added'); } };
 }
 
+// Context for add-on screens (js/ooh.js)
+function openInvoice(brandId, extra){
+  const b = brandId ? Store.get('brand', brandId) : null;
+  state.docType = 'invoice'; state.docBrand = brandId || '';
+  const d = Docs.defaults('invoice', b, S());
+  state.docData = {...d, layout:'items', showReceived:false, showSponsor:false, ...extra};
+  location.hash = 'documents'; if(route==='documents') render();
+}
+window.AppCtx = {NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)
@@ -741,9 +750,11 @@ let pend = false;
 Store.onChange(()=>{ if(!Store.me || !$('#main')) return; if(document.querySelector('.modal-bg')){ pend = true; return; } if(route==='settings' || route==='team') return; render(); });
 new MutationObserver(()=>{ if(pend && !document.querySelector('.modal-bg')){ pend=false; route!=='documents' && route!=='settings' && render(); } }).observe(document.body, {childList:true});
 
-(async function boot(){
+async function boot(){
   app.innerHTML = `<div class="login"><div class="login-card"><img src="${ASSET('assets/logo.png')}" alt=""><p class="sub">Loading…</p></div></div>`;
   try{ await Store.init(); }catch(e){ console.error(e); return renderLogin('Could not reach the database: '+e.message); }
   Store.me ? start() : renderLogin();
-})();
+}
+// start after every script (including add-on screens) has loaded
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
