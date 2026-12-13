@@ -43,76 +43,95 @@ function boothCheck(brand, brands){
 }
 
 function fitText(name, w, h, oneLine=false){
+  // try one line and the best two-line split; keep whichever allows the larger text
+  const size = ls => Math.min(h*0.95/ls.length, w/(Math.max(...ls.map(l=>l.length))*0.62), 62);
+  let best = {lines:[name], fs:size([name])};
   const words = String(name).split(/\s+/);
-  let lines = [name];
-  if(!oneLine && words.length>1 && ((name.length>10 && w/h < 3.2) || w/h < 1.4)){ // try 2 lines
-    let best = null; for(let i=1;i<words.length;i++){ const a=words.slice(0,i).join(' '), b=words.slice(i).join(' '); const m=Math.max(a.length,b.length); if(!best||m<best.m) best={m,l:[a,b]}; }
-    lines = best.l;
+  if(!oneLine && words.length>1){
+    for(let i=1;i<words.length;i++){ const ls=[words.slice(0,i).join(' '), words.slice(i).join(' ')], fs=size(ls); if(fs > best.fs*1.08) best = {lines:ls, fs}; }
   }
-  const longest = Math.max(...lines.map(l=>l.length));
-  let fs = Math.min(h*0.95/lines.length, w/(longest*0.62), 62);
-  return {lines, fs: Math.max(fs, 6)};
+  best.fs = Math.max(best.fs, 6); return best;
 }
 
-// Build SVG markup in the plan's own style.
+// What the plan images already show (from the starter list): booth -> {name, sponsor}
+const PRINTED = {};
+for(const h of HALLS) PRINTED[h] = {};
+(window.SEED_BRANDS||[]).forEach(([h,name,booths,extra])=>{ parseBooths(booths).forEach(n=>{ PRINTED[h][n] = {name:name.toLowerCase(), sponsor:(extra&&extra.sponsor)||'None'}; }); });
+
+// Build SVG markup. Blocks whose bookings match the printed plan show the original artwork untouched;
+// a block is redrawn in the plan's style only when its booking differs (new / moved / renamed / sponsor changed).
 // opts: {hall, brands, selected:Set, showFree, showLogos, bg, fontCSS}
-const CELL = {g:'#c4dea4', y:'#f7e76e'};
+const CELL = {g:'#c5dfa6', y:'#f8e76f'};
 const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start']};
+function blockCells([bx,by,bw,bh,grid]){ const out=[]; grid.forEach((row,ri)=>{ const cw=bw/row.length, ch=bh/grid.length; row.forEach((n,ci)=> out.push({n:String(n).toUpperCase(), raw:String(n), x:bx+ci*cw, y:by+ri*ch, w:cw, h:ch, ri, ci, rows:grid.length, cols:row.length})); }); return out; }
 function svg(opts){
   const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS=''} = opts;
-  const [w0, H] = SZ(hall), geo = GEO[hall], occ = occupancy(brands, hall);
+  const [, H] = SZ(hall), occ = occupancy(brands, hall), printed = PRINTED[hall];
+  const blocks = window.HALL_BLOCKS[hall]||[], masks = window.HALL_MASKS?.[hall]||[];
+  const live = brands.filter(b=>b.hall===hall && b.status!=='Cancelled');
+  const dirty = blocks.map(bl => blockCells(bl).some(c=>{
+    const o = occ[c.n], p = printed[c.n];
+    if(o && o.length>1) return true;
+    const cur = o ? o[0] : null;
+    if(!cur && !p) return false;
+    if(!cur || !p) return true;
+    if(String(cur.name).trim().toLowerCase() !== p.name) return true;
+    if((cur.sponsor||'None') !== p.sponsor) return true;
+    if(showLogos && cur.logo) return true;
+    return false;
+  }));
   let s = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
   if(fontCSS) s += `<style>${fontCSS}</style>`;
   s += `<image href="${esc(bg||IMG[hall])}" xlink:href="${esc(bg||IMG[hall])}" x="0" y="0" width="${W}" height="${H}"/>`;
-  (window.HALL_MASKS?.[hall]||[]).forEach(([x,y,w,h])=>{ s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`; });
-  // blocks: cells + numbers (top row numbers at top, bottom row at bottom)
-  (window.HALL_BLOCKS[hall]||[]).forEach(([bx,by,bw,bh,grid,kind])=>{
-    s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${CELL[kind]}" stroke="#3b3b3b" stroke-width="1.6"/>`;
-    const rows = grid.length;
-    grid.forEach((row, ri)=>{ const cw = bw/row.length, ch = bh/rows;
-      row.forEach((n, ci)=>{
-        const x = bx+ci*cw, y = by+ri*ch, key = String(n).toUpperCase(), owners = occ[key], sel = selected.has(key);
-        let fill = 'none';
-        if(sel) fill = '#ffb27a'; else if(owners && owners.length>1) fill = '#ff9b8a'; else if(showFree && !owners) fill = '#ffffff';
-        s += `<g class="cell" data-b="${esc(key)}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}" fill="${fill}" fill-opacity="${fill==='none'?0:.85}" stroke="#3b3b3b" stroke-width="0.9"${sel?' stroke-dasharray="4 2"':''}/>`;
-        const fs = Math.max(8, Math.min(14.5, cw/2.6, ch/2.6));
-        let ty, anchor='middle', tx = x+cw/2;
-        if(rows===1) ty = y+fs+1;
-        else if(ri===0) ty = y+fs+1;
-        else if(ri===rows-1) ty = y+ch-4;
-        else ty = y+ch/2+fs/2.8;
-        if(kind==='y' && row.length===2 && rows>2){ anchor = ci===0?'start':'end'; tx = ci===0 ? x+4 : x+cw-4; }
-        s += `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${fs.toFixed(1)}" fill="#1d1d1d" font-family="Poppins, Inter, Arial, sans-serif">${esc(String(n).padStart(kind==='y'&&/^\d$/.test(String(n))?2:1,'0'))}</text></g>`;
-      });
+  // printed sponsor tags belong to the block just above them: hide them only when that block is redrawn
+  masks.forEach(([x,y,w,h])=>{ const bi = blocks.findIndex(([bx,by,bw,bh])=> x+w/2>bx && x+w/2<bx+bw && y>=by+bh-4 && y<by+bh+20); if(bi>=0 && dirty[bi]) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`; });
+  // redrawn blocks: clean cover (hides the printed name, outline and shadow), shadow, cells, numbers
+  blocks.forEach((bl, bi)=>{ if(!dirty[bi]) return; const [bx,by,bw,bh,grid,kind] = bl;
+    s += `<rect x="${bx-4}" y="${by-4}" width="${bw+12}" height="${bh+12}" fill="#fff"/>`;
+    s += `<rect x="${bx+3}" y="${by+3}" width="${bw}" height="${bh}" fill="#000" opacity=".18"/>`;
+    s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${CELL[kind]}" stroke="#2f2f2f" stroke-width="1.4"/>`;
+    blockCells(bl).forEach(c=>{
+      s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none" stroke="#2f2f2f" stroke-width="0.8"/>`;
+      const fs = Math.max(8, Math.min(13.5, c.w/2.7, c.h/2.7)); let ty, anchor='middle', tx=c.x+c.w/2;
+      if(c.rows===1 || c.ri===0) ty = c.y+fs+1; else if(c.ri===c.rows-1) ty = c.y+c.h-4; else ty = c.y+c.h/2+fs/2.8;
+      if(kind==='y' && c.cols===2 && c.rows>2){ anchor = c.ci===0?'start':'end'; tx = c.ci===0 ? c.x+4 : c.x+c.w-4; }
+      const label = /^\d$/.test(c.raw) ? c.raw.padStart(2,'0') : c.raw;
+      s += `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${fs.toFixed(1)}" fill="#1d1d1d" font-family="Inter, Arial, sans-serif">${esc(label)}</text>`;
     });
   });
-  // brand names, drawn across their booths like the printed plan
-  brands.filter(b=>b.hall===hall && b.status!=='Cancelled').forEach(b=>{
+  // names for brands in redrawn blocks
+  live.forEach(b=>{
     const groups = {};
-    parseBooths(b.booths).forEach(n=>{ const c = geo[n]; if(c) (groups[c.block] ||= []).push(c); });
+    parseBooths(b.booths).forEach(n=>{ const c = GEO[hall][n]; if(c && dirty[c.block]) (groups[c.block] ||= []).push(c); });
     Object.values(groups).forEach(cells=>{
       const x0=Math.min(...cells.map(c=>c.x)), y0=Math.min(...cells.map(c=>c.y)), x1=Math.max(...cells.map(c=>c.x+c.w)), y1=Math.max(...cells.map(c=>c.y+c.h));
-      const w=x1-x0, h=y1-y0, cx=x0+w/2, cy=y0+h/2;
-      const vertical = h > w*1.35 && w < 130;
-      s += `<g class="lbl" pointer-events="none">`;
+      const w=x1-x0, h=y1-y0, cx=x0+w/2, cy=y0+h/2, vertical = h > w*1.35 && w < 130;
+      s += `<g pointer-events="none">`;
       if(showLogos && b.logo){
-        const pad = Math.min(w,h)*0.12;
-        s += `<rect x="${x0+pad/2}" y="${y0+pad/2}" width="${w-pad}" height="${h-pad}" rx="4" fill="#fff" opacity=".92"/><image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${h-pad*2}" preserveAspectRatio="xMidYMid meet"/>`;
+        const pad = Math.min(w,h)*0.14;
+        s += `<image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${h-pad*2}" preserveAspectRatio="xMidYMid meet"/>`;
       } else {
         const L = vertical ? h : w, T = vertical ? w : h;
-        const {lines, fs} = fitText(b.name, L*0.96, T*0.78, vertical);
-        const lh = fs*1.02, rot = vertical ? (cx < 800 ? -90 : 90) : 0;
+        const {lines, fs} = fitText(b.name, L*0.9, T*0.62, vertical);
+        const lh = fs*1.05, rot = vertical ? (cx < 800 ? -90 : 90) : 0;
         s += `<g transform="translate(${cx} ${cy})${rot?` rotate(${rot})`:''}">`;
-        lines.forEach((l,i)=>{ const y = (i-(lines.length-1)/2)*lh + fs*0.36;
+        lines.forEach((l,i)=>{ const y = (i-(lines.length-1)/2)*lh + fs*0.35;
           s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="500" fill="#111" font-family="Poppins, Inter, Arial, sans-serif">${esc(l)}</text>`; });
         s += `</g>`;
       }
       s += `</g>`;
       const t = TAG[b.sponsor];
       if(t && !vertical){ const tx = t[2]==='start'? x0+4 : t[2]==='end'? x1-4 : cx;
-        s += `<text x="${tx}" y="${y1+13}" text-anchor="${t[2]}" font-size="11.5" font-style="italic" font-weight="700" fill="${t[1]}" font-family="Poppins, Inter, Arial, sans-serif" pointer-events="none">${t[0]}</text>`; }
+        s += `<text x="${tx}" y="${y1+14}" text-anchor="${t[2]}" font-size="11.5" font-style="italic" font-weight="700" fill="${t[1]}" font-family="Poppins, Inter, Arial, sans-serif" pointer-events="none">${t[0]}</text>`; }
     });
   });
+  // click targets + highlights (free / selected / double-booked) on top of every booth
+  blocks.forEach(bl=> blockCells(bl).forEach(c=>{
+    const o = occ[c.n], sel = selected.has(c.n);
+    let fill = 'transparent', op = 0;
+    if(sel){ fill = '#ff8a3d'; op = .55; } else if(o && o.length>1){ fill = '#ff5a40'; op = .45; } else if(showFree && !o){ fill = '#ffffff'; op = .8; }
+    s += `<rect class="cell" data-b="${esc(c.n)}" x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="${fill}" fill-opacity="${op}" stroke="${sel?'#e4002b':'none'}" stroke-width="${sel?2:0}"/>`;
+  }));
   return s + `</svg>`;
 }
 
