@@ -30,7 +30,7 @@ const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','Wha
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
 
-let route = 'dashboard', state = {hall:'1', sel:new Set(), showNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
 
 const brands = () => Store.all('brand');
 const S = () => Store.settings();
@@ -319,11 +319,12 @@ function viewFloor(m){
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
   m.innerHTML = topbar('Floor Plans', `<button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
-    <label class="chk"><input type="checkbox" id="nums" ${state.showNums?'checked':''}>Show booth numbers on booked stalls</label>
+    <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
+    <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
     <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
   <div class="map-side"><div>
-    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showNums:state.showNums})}</div>
-    <div class="legend">${Object.entries({Title:'Title sponsor',Platinum:'Platinum',Diamond:'Diamond',Gold:'Gold',None:'Exhibitor',Feature:'Feature area'}).map(([k,l])=>`<span><i style="background:${HallMap.TIER[k].fill}"></i>${l}</span>`).join('')}<span><i style="background:#eaf5df"></i>Free (mezzanine)</span><span><i style="background:#fff6bf"></i>Free (3×3)</span><span><i style="background:#ff9b8a"></i>Double-booked</span></div>
+    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos})}</div>
+    <div class="legend"><span><i style="background:#c4dea4"></i>Under mezzanine stall</span><span><i style="background:#f7e76e"></i>3×3 meter stall</span><span><i style="background:#fff"></i>Free booth (when highlighted)</span><span><i style="background:#ffb27a"></i>Selected</span><span><i style="background:#ff9b8a"></i>Double-booked</span><span>Sponsor tags (TITLE, PLATINUM, DIAMOND, GOLD) are added under the brand automatically.</span></div>
     <div id="selbar"></div>
   </div>
   <div class="panel mini-list"><div class="panel-h"><h3>Hall ${h} brands (${list.length})</h3></div>
@@ -331,7 +332,8 @@ function viewFloor(m){
   </div></div>`;
   wireTop(m);
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
-  $('#nums',m).onchange = e => { state.showNums = e.target.checked; render(); };
+  $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
+  $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
   $('#add',m) && ($('#add',m).onclick = ()=> brandModal(null, {hall:h}));
   $$('.mini-list .it', m).forEach(it=> it.onclick = ()=> brandModal(Store.get('brand', it.dataset.id)));
   $('#mapw',m).addEventListener('click', e=>{
@@ -339,7 +341,7 @@ function viewFloor(m){
     const o = occ[n]; if(o){ brandModal(o[0]); return; }
     if(!can('brand')) return;
     state.sel.has(n) ? state.sel.delete(n) : state.sel.add(n);
-    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showNums:state.showNums}); selbar();
+    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos}); selbar();
   });
   const selbar = () => {
     const el = $('#selbar', m); const arr = [...state.sel];
@@ -360,7 +362,7 @@ function viewFloor(m){
 }
 async function mapPDF(halls){
   toast('Building PDF…');
-  try{ const blob = await HallMap.exportPDF(halls, brands(), {showNums:state.showNums, withList:true});
+  try{ const blob = await HallMap.exportPDF(halls, brands(), {showLogos:state.showLogos, withList:true});
     await UI.saveFile(blob, halls.length>1 ? 'Solar-Storage-2027-All-Halls.pdf' : `Solar-Storage-2027-Hall-${halls[0]}.pdf`);
   }catch(e){ console.error(e); toast('PDF failed: '+e.message); }
 }
@@ -681,7 +683,7 @@ function viewSettings(m){
   $('#ssave',m).onclick = async ()=>{ await Store.saveSettings(patch); toast('Settings saved'); };
   $('#bx',m).onclick = ()=> UI.saveFile(new Blob([Store.exportAll()],{type:'application/json'}), `expo-backup-${today()}.json`);
   $('#bi',m).onchange = async e=>{ const f = e.target.files[0]; if(!f) return; try{ const n = await Store.importAll(await f.text()); toast(`Restored ${n} records`); }catch(err){ toast(err.message); } };
-  $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans again? Brands with the same name in the same hall are skipped.','Load')){ const have = new Set(brands().map(b=>b.hall+'|'+b.name.toLowerCase())); for(const [h,n,bo,ex] of SEED_BRANDS){ if(!have.has(h+'|'+n.toLowerCase())) await Store.save('brand', Store.newBrand({name:n,hall:h,booths:bo,status:'Booked',...(ex||{})}), true); } render(); toast('Done'); } };
+  $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans that are missing? Brands already in the list are not changed.','Load')){ const n = await Store.seed(); render(); toast(n+' brands added'); } };
 }
 
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, team:viewTeam, settings:viewSettings};

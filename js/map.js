@@ -3,7 +3,8 @@
 const {esc, parseBooths} = UI;
 const HALLS = ['1','2','3'];
 const IMG = {1:ASSET('assets/hall1.jpg'), 2:ASSET('assets/hall2.jpg'), 3:ASSET('assets/hall3.jpg')};
-const W = 1600, H = 1284;
+const SZ = h => (window.HALL_SIZE&&window.HALL_SIZE[h]) || [1600,1284];
+const W = 1600;
 
 // booth -> {x,y,w,h,block,kind}
 const GEO = {};
@@ -41,57 +42,75 @@ function boothCheck(brand, brands){
   return {list, off, clash, onMap: list.length>0 && off.length===0};
 }
 
-function fitText(name, w, h){
+function fitText(name, w, h, oneLine=false){
   const words = String(name).split(/\s+/);
   let lines = [name];
-  if(words.length>1 && ((name.length>10 && w/h < 3.2) || w/h < 1.4)){ // try 2 lines
+  if(!oneLine && words.length>1 && ((name.length>10 && w/h < 3.2) || w/h < 1.4)){ // try 2 lines
     let best = null; for(let i=1;i<words.length;i++){ const a=words.slice(0,i).join(' '), b=words.slice(i).join(' '); const m=Math.max(a.length,b.length); if(!best||m<best.m) best={m,l:[a,b]}; }
     lines = best.l;
   }
   const longest = Math.max(...lines.map(l=>l.length));
-  let fs = Math.min(h*0.8/lines.length, (w*0.92)/(longest*0.6), 40);
+  let fs = Math.min(h*0.95/lines.length, w/(longest*0.62), 62);
   return {lines, fs: Math.max(fs, 6)};
 }
 
-// Build SVG markup. opts: {hall, brands, selected:Set, showNums, bg (url/dataURL), interactive}
+// Build SVG markup in the plan's own style.
+// opts: {hall, brands, selected:Set, showFree, showLogos, bg, fontCSS}
+const CELL = {g:'#c4dea4', y:'#f7e76e'};
+const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start']};
 function svg(opts){
-  const {hall, brands, selected=new Set(), showNums=true, bg} = opts;
-  const geo = GEO[hall], occ = occupancy(brands, hall);
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Poppins, Inter, Arial, sans-serif">`;
+  const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS=''} = opts;
+  const [w0, H] = SZ(hall), geo = GEO[hall], occ = occupancy(brands, hall);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`;
+  if(fontCSS) s += `<style>${fontCSS}</style>`;
   s += `<image href="${esc(bg||IMG[hall])}" xlink:href="${esc(bg||IMG[hall])}" x="0" y="0" width="${W}" height="${H}"/>`;
-  // cells
-  for(const [n,c] of Object.entries(geo)){
-    const owners = occ[n]; const sel = selected.has(n);
-    let fill, stroke='#55624f', sw=0.8;
-    if(owners){ const t = TIER[tierOf(owners[0])]; fill = owners.length>1 ? '#ff9b8a' : t.fill; stroke = owners.length>1?'#c8371e':t.stroke; }
-    else fill = c.kind==='y' ? '#fff6bf' : '#eaf5df';
-    if(sel){ fill='#ffcf9e'; stroke='#e4002b'; sw=2; }
-    s += `<g class="cell" data-b="${esc(n)}"><rect x="${c.x+.5}" y="${c.y+.5}" width="${c.w-1}" height="${c.h-1}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
-    if(!owners || showNums){ const fs = Math.min(11, c.w/3.2); s += `<text x="${c.x+3}" y="${c.y+fs+2}" font-size="${fs}" fill="${owners?'#0007':'#55624f'}" font-family="Inter, Arial">${esc(n)}</text>`; }
-    s += `</g>`;
-  }
-  // brand labels: one per brand per block
-  const done = new Set();
+  (window.HALL_MASKS?.[hall]||[]).forEach(([x,y,w,h])=>{ s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>`; });
+  // blocks: cells + numbers (top row numbers at top, bottom row at bottom)
+  (window.HALL_BLOCKS[hall]||[]).forEach(([bx,by,bw,bh,grid,kind])=>{
+    s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${CELL[kind]}" stroke="#3b3b3b" stroke-width="1.6"/>`;
+    const rows = grid.length;
+    grid.forEach((row, ri)=>{ const cw = bw/row.length, ch = bh/rows;
+      row.forEach((n, ci)=>{
+        const x = bx+ci*cw, y = by+ri*ch, key = String(n).toUpperCase(), owners = occ[key], sel = selected.has(key);
+        let fill = 'none';
+        if(sel) fill = '#ffb27a'; else if(owners && owners.length>1) fill = '#ff9b8a'; else if(showFree && !owners) fill = '#ffffff';
+        s += `<g class="cell" data-b="${esc(key)}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}" fill="${fill}" fill-opacity="${fill==='none'?0:.85}" stroke="#3b3b3b" stroke-width="0.9"${sel?' stroke-dasharray="4 2"':''}/>`;
+        const fs = Math.max(8, Math.min(14.5, cw/2.6, ch/2.6));
+        let ty, anchor='middle', tx = x+cw/2;
+        if(rows===1) ty = y+fs+1;
+        else if(ri===0) ty = y+fs+1;
+        else if(ri===rows-1) ty = y+ch-4;
+        else ty = y+ch/2+fs/2.8;
+        if(kind==='y' && row.length===2 && rows>2){ anchor = ci===0?'start':'end'; tx = ci===0 ? x+4 : x+cw-4; }
+        s += `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${fs.toFixed(1)}" fill="#1d1d1d" font-family="Poppins, Inter, Arial, sans-serif">${esc(String(n).padStart(kind==='y'&&/^\d$/.test(String(n))?2:1,'0'))}</text></g>`;
+      });
+    });
+  });
+  // brand names, drawn across their booths like the printed plan
   brands.filter(b=>b.hall===hall && b.status!=='Cancelled').forEach(b=>{
     const groups = {};
     parseBooths(b.booths).forEach(n=>{ const c = geo[n]; if(c) (groups[c.block] ||= []).push(c); });
     Object.values(groups).forEach(cells=>{
       const x0=Math.min(...cells.map(c=>c.x)), y0=Math.min(...cells.map(c=>c.y)), x1=Math.max(...cells.map(c=>c.x+c.w)), y1=Math.max(...cells.map(c=>c.y+c.h));
-      const w=x1-x0, h=y1-y0, t = TIER[tierOf(b)], key=b.id+':'+x0+':'+y0; if(done.has(key)) return; done.add(key);
-      s += `<g class="lbl" data-brand="${esc(b.id)}" pointer-events="none">`;
-      // continuous fill to hide the inner grid of one brand
-      s += `<rect x="${x0+2}" y="${y0+2}" width="${w-4}" height="${h-4}" fill="${t.fill}" opacity="${showNums?0:1}" rx="2"/>`;
-      let ty = y0, th = h;
-      if(b.logo && h>30 && w>30){
-        const lh = h*(w/h>2.2?0.62:0.5), pad=4;
-        s += `<image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${lh-pad}" preserveAspectRatio="xMidYMid meet"/>`;
-        ty = y0+lh; th = h-lh;
+      const w=x1-x0, h=y1-y0, cx=x0+w/2, cy=y0+h/2;
+      const vertical = h > w*1.35 && w < 130;
+      s += `<g class="lbl" pointer-events="none">`;
+      if(showLogos && b.logo){
+        const pad = Math.min(w,h)*0.12;
+        s += `<rect x="${x0+pad/2}" y="${y0+pad/2}" width="${w-pad}" height="${h-pad}" rx="4" fill="#fff" opacity=".92"/><image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${h-pad*2}" preserveAspectRatio="xMidYMid meet"/>`;
+      } else {
+        const L = vertical ? h : w, T = vertical ? w : h;
+        const {lines, fs} = fitText(b.name, L*0.96, T*0.78, vertical);
+        const lh = fs*1.02, rot = vertical ? (cx < 800 ? -90 : 90) : 0;
+        s += `<g transform="translate(${cx} ${cy})${rot?` rotate(${rot})`:''}">`;
+        lines.forEach((l,i)=>{ const y = (i-(lines.length-1)/2)*lh + fs*0.36;
+          s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="500" fill="#111" font-family="Poppins, Inter, Arial, sans-serif">${esc(l)}</text>`; });
+        s += `</g>`;
       }
-      const {lines, fs} = fitText(b.name, w, th*(b.logo?0.9:0.82));
-      const lh2 = fs*1.08, start = ty + th/2 - (lines.length-1)*lh2/2 + fs*0.35;
-      lines.forEach((l,i)=>{ s += `<text x="${x0+w/2}" y="${start+i*lh2}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="700" fill="${t.ink}" stroke="${t.fill}" stroke-width="${Math.max(2,fs/7).toFixed(1)}" paint-order="stroke" stroke-linejoin="round">${esc(l)}</text>`; });
-      if(b.sponsor && b.sponsor!=='None' && h>40){ s += `<text x="${x1-4}" y="${y1-4}" text-anchor="end" font-size="${Math.min(11,h/7).toFixed(1)}" font-weight="700" fill="${t.ink}" opacity=".85">${esc(b.sponsor.toUpperCase())}</text>`; }
       s += `</g>`;
+      const t = TAG[b.sponsor];
+      if(t && !vertical){ const tx = t[2]==='start'? x0+4 : t[2]==='end'? x1-4 : cx;
+        s += `<text x="${tx}" y="${y1+13}" text-anchor="${t[2]}" font-size="11.5" font-style="italic" font-weight="700" fill="${t[1]}" font-family="Poppins, Inter, Arial, sans-serif" pointer-events="none">${t[0]}</text>`; }
     });
   });
   return s + `</svg>`;
@@ -100,7 +119,15 @@ function svg(opts){
 const bgCache = {};
 async function bgData(h){ if(!bgCache[h]){ try{ bgCache[h] = await UI.urlToDataURL(IMG[h]); }catch(e){ bgCache[h] = IMG[h]; } } return bgCache[h]; }
 
-async function svgToCanvas(markup, scale=2){
+let fontCSS = null;
+async function embedFonts(){
+  if(fontCSS!==null) return fontCSS;
+  try{ const f = async (n) => await UI.urlToDataURL(ASSET('fonts/'+n));
+    fontCSS = `@font-face{font-family:Poppins;font-weight:400;src:url(${await f('poppins-latin-400-normal.woff2')})}@font-face{font-family:Poppins;font-weight:500;src:url(${await f('poppins-latin-500-normal.woff2')})}`;
+  }catch(e){ fontCSS = ''; }
+  return fontCSS;
+}
+async function svgToCanvas(markup, scale=2, H=1284){
   const blob = new Blob([markup], {type:'image/svg+xml'}); const url = URL.createObjectURL(blob);
   const img = new Image(); img.decoding='sync';
   await new Promise((res, rej)=>{ img.onload=res; img.onerror=rej; img.src=url; });
@@ -110,12 +137,13 @@ async function svgToCanvas(markup, scale=2){
 }
 
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
-async function exportPDF(halls, brands, {showNums=false, withList=true}={}){
+async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
   const { jsPDF } = window.jspdf; const pdf = new jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const pw=297, ph=210; let first = true;
   for(const h of halls){
     if(!first) pdf.addPage(); first=false;
-    const c = await svgToCanvas(svg({hall:h, brands, showNums, bg: await bgData(h)}), 2);
+    const H = SZ(h)[1];
+    const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2, H);
     const k = Math.min(pw/W, ph/H), iw=W*k, ih=H*k;
     pdf.addImage(c.toDataURL('image/jpeg', .9), 'JPEG', (pw-iw)/2, (ph-ih)/2, iw, ih);
   }
@@ -134,5 +162,5 @@ async function exportPDF(halls, brands, {showNums=false, withList=true}={}){
   return pdf.output('blob');
 }
 
-window.HallMap = {HALLS, GEO, IMG, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, bgData, svgToCanvas};
+window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, bgData, svgToCanvas};
 })();

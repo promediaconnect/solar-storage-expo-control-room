@@ -89,17 +89,25 @@ const Store = {
     }
     if(!mem.records.settings){ mem.records.settings = {id:'settings',kind:'settings',data:{...DEFAULT_SETTINGS}}; if(me.role==='admin' || !LIVE) await Store._put(mem.records.settings); }
     const s = Store.settings();
-    if(!s.seeded && !Store.all('brand').length && (me.role==='admin' || !LIVE)) await Store.seed();
+    if(!s.seeded && (me.role==='admin' || !LIVE)) await Store.seed();
   },
 
+  // Adds the starter brands from the hall plans that are not in the list yet (one request, safe to re-run).
   async seed(){
-    const now = new Date().toISOString();
+    const now = new Date().toISOString(), have = new Set(Store.all('brand').map(b=>b.hall+'|'+String(b.name).toLowerCase()));
+    const recs = [];
     for(const [hall,name,booths,extra] of (window.SEED_BRANDS||[])){
+      if(have.has(hall+'|'+name.toLowerCase())) continue;
       const b = Store.newBrand({name, hall, booths, status:'Booked', ...(extra||{})});
-      b.createdAt = now; await Store.save('brand', b, true);
+      b.createdAt = b.updatedAt = now; b.updatedBy = me?.name || '';
+      recs.push({id:b.id, kind:'brand', data:b});
+    }
+    if(recs.length){
+      if(LIVE){ const { error } = await sb.from('records').upsert(recs.map(r=>({...r, updated_at:now, updated_by:me?.id}))); if(error) throw error; }
+      recs.forEach(r=> mem.records[r.id] = r); if(!LIVE) lsSave();
     }
     await Store.saveSettings({seeded:true});
-    emit();
+    emit(); return recs.length;
   },
 
   newBrand(p={}){
