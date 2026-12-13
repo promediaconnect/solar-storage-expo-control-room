@@ -47,6 +47,13 @@ revoke execute on function public.handle_new_user() from public, anon, authentic
 revoke execute on function public.my_role() from public, anon;
 grant execute on function public.my_role() to authenticated;
 
+-- table access for signed-in users (the rules below decide what each role may do)
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.records to authenticated;
+revoke all on public.profiles from anon;
+revoke all on public.records from anon;
+
 -- 4) Security rules
 alter table public.profiles enable row level security;
 alter table public.records  enable row level security;
