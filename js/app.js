@@ -579,7 +579,7 @@ function viewDocuments(m){
     if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
     if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
     if(kind==='cur') return `<label class="f">${lab}<select data-f="${k}">${['PKR','USD'].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
-    if(kind==='clayout') return `<label class="f">${lab}<select data-clayout>${Object.entries(Docs.LETTER_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
+    if(kind==='ctlayout') return `<label class="f">${lab}<select data-clayout>${Object.entries(Docs.CONTRACT_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
     if(kind==='layout') return `<label class="f">${lab}<select data-layout>${Object.entries(Docs.INVOICE_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
     if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab} — green heading, grey details, amount (amounts add up to the total)</div>${(d.items||[]).map((it,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px;margin-bottom:8px;display:grid;gap:6px"><div class="row"><input data-it="${i}" data-ik="title" value="${esc(it.title||'')}" placeholder="Heading (green) e.g. 3 BUSES / Title Sponsor" style="flex:1"><input data-it="${i}" data-ik="amount" value="${esc(it.amount??'')}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div><textarea data-it="${i}" data-ik="desc" style="min-height:52px" placeholder="Details (grey) e.g. Booth no : 159-170">${esc(it.desc||'')}</textarea></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
@@ -591,7 +591,7 @@ function viewDocuments(m){
       <label class="f">Fill from exhibitor<select id="db"><option value="">— choose a brand —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${state.docBrand===b.id?'selected':''}>${esc(b.name)} · H${esc(b.hall)} · ${esc(b.booths)}</option>`).join('')}</select></label>
       <div class="sec-t">Details (all editable)</div>
       <div class="grid2">${Docs.F.common.map(field).join('')}</div>
-      ${Docs.F[t].filter(([k])=> t!=='confirmation' || (d.layout==='sponsor' ? !['title','salutation'].includes(k) : !['invTitle','city','category','includes','letterTerms'].includes(k))).map(field).join('')}
+      ${Docs.F[t].filter(([k])=> t!=='contract' || ((d.layout||'agreement')==='sponsor' ? !['balanceDue','terms','signatory','signDesignation','phone','email','ntn','address','contact','designation'].includes(k) : !['city','invTitle','intro','category','amountLabel','includes','letterTerms','closing','regards','signer'].includes(k))).map(field).join('')}
       <div class="small muted">Logo, bank details, signature and stamp come from Settings.</div>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="dpdf">${icon('dl')}Download PDF</button><button class="btn" id="dsave">Save to history</button><button class="btn ghost" id="dreset">Reset</button></div>
