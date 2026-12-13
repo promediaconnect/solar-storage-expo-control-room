@@ -578,7 +578,8 @@ function viewDocuments(m){
     if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
     if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
     if(kind==='cur') return `<label class="f">${lab}<select data-f="${k}">${['PKR','USD'].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
-    if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab}</div>${(d.items||[]).map((it,i)=>`<div class="row" style="align-items:flex-start;margin-bottom:6px"><textarea data-it="${i}" data-ik="desc" style="flex:1;min-height:58px">${esc(it.desc)}</textarea><input data-it="${i}" data-ik="amount" value="${esc(it.amount)}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
+    if(kind==='layout') return `<label class="f">${lab}<select data-layout>${Object.entries(Docs.INVOICE_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
+    if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab} — green heading, grey details, amount (amounts add up to the total)</div>${(d.items||[]).map((it,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px;margin-bottom:8px;display:grid;gap:6px"><div class="row"><input data-it="${i}" data-ik="title" value="${esc(it.title||'')}" placeholder="Heading (green) e.g. 3 BUSES / Title Sponsor" style="flex:1"><input data-it="${i}" data-ik="amount" value="${esc(it.amount??'')}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div><textarea data-it="${i}" data-ik="desc" style="min-height:52px" placeholder="Details (grey) e.g. Booth no : 159-170">${esc(it.desc||'')}</textarea></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
   };
     m.innerHTML = topbar('Documents') + `
@@ -607,9 +608,11 @@ function viewDocuments(m){
   $$('.doctype button',m).forEach(b=> b.onclick = ()=>{ state.docType = b.dataset.t; state.docData = null; render(); });
   $('#db',m).onchange = e=>{ state.docBrand = e.target.value; state.docData = null; render(); };
   $$('[data-f]',m).forEach(i=> i.addEventListener(i.type==='checkbox'||i.tagName==='SELECT'?'change':'input', ()=>{ d[i.dataset.f] = i.type==='checkbox' ? i.checked : i.value; refresh(); }));
-  $$('[data-it]',m).forEach(i=> i.addEventListener('input', ()=>{ d.items[+i.dataset.it][i.dataset.ik] = i.value; refresh(); }));
+  const sumItems = () => { const am = (d.items||[]).map(it=>String(it.amount??'').trim()).filter(Boolean); if(am.length){ d.amount = String(am.reduce((t,v)=>t+num(v),0)); const f = m.querySelector('[data-f="amount"]'); if(f) f.value = d.amount; } };
+  $$('[data-it]',m).forEach(i=> i.addEventListener('input', ()=>{ d.items[+i.dataset.it][i.dataset.ik] = i.value; if(i.dataset.ik==='amount' && d.layout==='items') sumItems(); refresh(); }));
+  $('[data-layout]',m)?.addEventListener('change', e=>{ d.layout = e.target.value; Object.assign(d, Docs.invoiceLayout(d.layout, d)); render(); });
   $$('[data-rmit]',m).forEach(b=> b.onclick = ()=>{ d.items.splice(+b.dataset.rmit,1); render(); });
-  $('#addit',m) && ($('#addit',m).onclick = ()=>{ d.items.push({desc:'',amount:''}); render(); });
+  $('#addit',m) && ($('#addit',m).onclick = ()=>{ d.items.push({title:'',desc:'',amount:''}); render(); });
   $('#dreset',m).onclick = ()=>{ state.docData = null; render(); };
   const saveHist = async () => {
     const rec = {id: d._docId || Store.uid(), type:t, brandId:state.docBrand, data:{...d}, createdBy:Store.me.name}; d._docId = rec.id;

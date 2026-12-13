@@ -12,6 +12,16 @@ const TYPES = {
   invoice:{label:'Invoice'}, booking:{label:'Booking Form'}, confirmation:{label:'Confirmation Letter'}, contract:{label:'Contract'}
 };
 
+// The three invoice formats in use
+const INVOICE_LAYOUTS = {booth:'Booth / sponsorship (no payment yet)', received:'Booth with amount received', items:'Itemised (buses, OOH sites, extras)'};
+function invoiceLayout(layout, d){
+  const lines2 = `Booth no : ${d.booths||''}\nHall-${d.hall||''} , ${d.sqm||''} SQM`;
+  const sp = d.sponsor && d.sponsor!=='None' ? d.sponsor+' Sponsor' : '';
+  if(layout==='items') return {showReceived:false, showSponsor:false, items:[{title:'3 BUSES', desc:'', amount:''},{title:'3 OOH Sites', desc:'', amount:''}]};
+  if(layout==='received') return {showReceived:true, showSponsor:true, items:[{title:sp, desc:lines2, amount:d.amount||''}]};
+  return {showReceived:false, showSponsor:true, items:[{title:sp, desc:lines2, amount:''}]};
+}
+
 // Default field values from a brand + settings
 function defaults(type, brand, S){
   const b = brand || {}; const list = parseBooths(b.booths); const sqm = b.sqm || (list.length ? list.length*S.boothSqm : '');
@@ -22,7 +32,8 @@ function defaults(type, brand, S){
     currency:cur, amount:b.amount||'', received:b.received||'', date:UI.today(),
     contact:b.contact||'', designation:b.designation||'', phone:b.phone||'', email:b.email||'', address:b.address||'', ntn:b.ntn||''
   };
-  if(type==='invoice') return {...base, number:String(S.invoiceNext), items:[{desc:`Booth no : ${b.booths||''}\nHall-${base.hall} , ${sqm} SQM`, amount:b.amount||''}], terms:S.invoiceTerms, showSponsor:true};
+  if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
+    return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), terms:S.invoiceTerms, showSponsor:true}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
   if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
   if(type==='contract') return {...base, number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||''};
@@ -32,7 +43,7 @@ function defaults(type, brand, S){
 // Form field definitions per type: [key,label,kind]
 const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
-  invoice:[['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['items','Line items','items'],['terms','Terms & conditions (one per line)','area']],
+  invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
   confirmation:[['title','Heading'],['salutation','Dear …']],
   contract:[['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
@@ -43,11 +54,13 @@ const PAGE = PG(794,1123);
 
 // ------------------------------ INVOICE ------------------------------
 function invoice(d, S){
-  const bal = num(d.amount) - num(d.received);
   const tier = d.showSponsor && d.sponsor && d.sponsor!=='None' ? ` <span style="color:#8bab2f;font-weight:700;font-size:21px">( ${esc(d.sponsor)} Sponsor )</span>` : '';
-  const rows = (d.items||[]).map(it=>`<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e6e6e6;padding:14px 0">
-      <div style="font-size:19px;color:#555;line-height:1.4;white-space:pre-line">${esc(it.desc)}</div>
-      <div style="font-size:21px;font-weight:700;color:#555;padding-right:42px;white-space:nowrap">${it.amount!==''?esc(d.currency)+' '+n0(it.amount):''}</div></div>`).join('');
+  const items = d.items||[], compact = items.every(it=>!String(it.desc||'').trim());
+  const rows = items.map(it=>`<div style="display:flex;justify-content:space-between;align-items:${it.desc?'flex-start':'center'};border-bottom:2px solid #e6e6e6;padding:${compact?'7px':'12px'} 0">
+      <div style="line-height:1.45">${it.title?`<div style="font-size:19px;font-weight:700;color:#8bab2f">${esc(it.title)}</div>`:''}${it.desc?`<div style="font-size:19px;color:#555;white-space:pre-line">${esc(it.desc)}</div>`:''}</div>
+      <div style="font-size:${compact?19:21}px;font-weight:700;color:#555;padding-right:42px;white-space:nowrap">${String(it.amount??'').trim()!==''?esc(d.currency)+' '+n0(it.amount):''}</div></div>`).join('');
+  const showRec = d.showReceived ?? true;  // older saved invoices had no format option
+  const due = num(d.amount) - (showRec ? num(d.received) : 0);
   const bank = [['Bank',S.bankName],['Account title',S.accTitle],['Account  no.',S.accNo],['IBAN',S.iban],['SWIFT',S.swift]].map(([k,v])=>`<tr><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:125px">${k}</td><td style="padding:8px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${esc(v)}</td></tr>`).join('');
   return `<div class="page" data-fmt="a4" style="${PG(924,1308)}font-family:Inter,Arial,sans-serif;padding:0 70px">
   <img src="${esc(img(S,'logo'))}" style="position:absolute;left:68px;top:74px;width:282px">
@@ -58,8 +71,8 @@ function invoice(d, S){
   <div style="position:absolute;left:476px;top:444px"><div style="font-size:7.5px;color:#555;letter-spacing:.3px">TOTAL AMOUNT</div><div style="font-size:21px;font-weight:700;margin-top:2px">${esc(d.currency)} ${n0(d.amount)}</div></div>
   <div style="position:absolute;left:73px;right:75px;top:538px">
     <div style="font-size:21px;font-weight:700;padding:0 2px 10px;border-bottom:2px solid #e6e6e6">Description</div>${rows}
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:28px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:4px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">Total due</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(bal)}</b></div>
+    ${showRec?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:28px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>`:''}
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${showRec?4:56}px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">Total due</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(due)}</b></div>
   </div>
   <div style="position:absolute;left:74px;top:856px;width:420px">
     <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin-bottom:8px">PAYMENT — BANK TRANSFER</div>
@@ -187,5 +200,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {TYPES, F, defaults, render, toPDF};
+window.Docs = {TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout};
 })();
