@@ -12,6 +12,20 @@ const TYPES = {
   invoice:{label:'Invoice'}, booking:{label:'Booking Form'}, confirmation:{label:'Confirmation Letter'}, contract:{label:'Contract'}
 };
 
+// Confirmation letter formats
+const LETTER_LAYOUTS = {standard:'Participation confirmation (booth)', sponsor:'Sponsorship invitation (with package)'};
+const LETTER_TERMS = 'Payment Terms: 50 % advance, and 50% 2 months before the exhibitions\nTax: The mentioned price is exclusive of all applicable govt taxes.\nArt work: Company to provide art work for all branding for printing\nI do hope you will contact me for further considerations.';
+function defaultIncludes(tier, d){
+  const n = parseBooths(d.booths).length;
+  const stall = `Allocation of Pavilion at most prime location comprising of ${n||'__'} stalls (${d.sqm||'__'} SQM) in exhibition hall#${String(d.hall||'').replace(/^0/,'')||'__'} bare single space Stall numbers are ${d.booths||'__'} mentioned in floor plan`;
+  if(!tier) return stall;
+  return [stall, `Placement of logo on all event collaterals as a ${tier} sponsor.`, '30 second ad running in loop on SMD screen at Reception area.',
+    'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft)', 'Placement of 6 banners at railing mezzanine hall 2, 6 on hall 1 and 6 on hall 3',
+    'Placement of banner at entrance of Hall 1 corridor coming from hall 2', 'Placement of 10 banners at fence wall inside expo center (10x5)',
+    'Guest speaker at event conference (optional)', '8 complimentary invitations at event concert and gala dinner', 'Guest of honor shield from chief guest',
+    'Complimentary special ad on our event website', 'Mascot can walk with company gift items in all 3 halls.'].join('\n');
+}
+
 // The three invoice formats in use
 const INVOICE_LAYOUTS = {booth:'Booth / sponsorship (no payment yet)', received:'Booth with amount received', items:'Itemised (buses, OOH sites, extras)'};
 function invoiceLayout(layout, d){
@@ -35,7 +49,10 @@ function defaults(type, brand, S){
   if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
     return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
-  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
+  if(type==='confirmation'){ const tier = b.sponsor && b.sponsor!=='None' ? b.sponsor : '';
+    return {...base, layout: tier ? 'sponsor' : 'standard', title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`,
+      city: (b.address||'Lahore').split(',').pop().trim() || 'Lahore', invTitle:'INVITATION TO PARTICIPATE AT SOLAR AND STORAGE PAKISTAN EXPO 2027',
+      category: tier ? tier+' Sponsorship' : 'Exhibitor', includes: defaultIncludes(tier, base), letterTerms: S.letterTerms || LETTER_TERMS }; }
   if(type==='contract') return {...base, number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||''};
   return base;
 }
@@ -45,7 +62,7 @@ const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
   invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
-  confirmation:[['title','Heading'],['salutation','Dear …']],
+  confirmation:[['layout','Letter format','clayout'],['title','Heading (participation confirmation)'],['salutation','Dear … (participation confirmation)'],['invTitle','Heading (sponsorship invitation)'],['city','City (under the company name)'],['category','Sponsorship category'],['includes','Includes — one per line (sponsorship invitation)','area'],['letterTerms','Terms — one per line, “Label: text” (sponsorship invitation)','area']],
   contract:[['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
 };
 
@@ -192,7 +209,37 @@ function contract(d, S){
   </div>`;
 }
 
-const RENDER = {invoice, booking, confirmation, contract};
+function sponsorLetter(d, S){
+  const inc = lines(d.includes), terms = lines(d.letterTerms), small = inc.length > 13;
+  const fs = small ? 17.5 : 18.6;
+  const term = (t, i) => { const m = t.match(/^([^:]{2,30}):\s*(.*)$/);
+    if(!m) return `<li>${esc(t)}</li>`;
+    const red = i===0 ? 'color:#e00;font-weight:700;font-size:'+(fs+3)+'px' : '';
+    return `<li><b>${esc(m[1])}:</b> <span style="${red}">${esc(m[2])}</span></li>`; };
+  return `<div class="page" data-fmt="letter" style="${PG(950,1230)}font-family:'Times New Roman',Times,serif;font-size:${fs}px;color:#111;line-height:1.28">
+  <img src="${esc(img(S,'logo'))}" style="position:absolute;left:118px;top:42px;width:228px">
+  <div style="position:absolute;right:110px;top:146px;font-family:Calibri,Carlito,Arial,sans-serif;font-weight:700;font-size:17px">${esc(fmtDMY(d.date))}</div>
+  <div style="position:absolute;left:122px;right:110px;top:186px">
+    <div style="font-family:Calibri,Carlito,Arial,sans-serif;font-weight:700;font-size:20px">To,</div>
+    <div style="font-family:Cambria,Caladea,Georgia,serif;font-weight:700;font-style:italic;font-size:25px;line-height:1.25">M/S ${esc(String(d.company||'').toUpperCase())}<br>${esc(d.city||'')}</div>
+    <div style="text-align:center;font-weight:700;text-decoration:underline;font-size:18.5px;margin-top:28px;white-space:nowrap">${esc(d.invTitle)}</div>
+    <div style="margin-top:4px">Dear,</div>
+    <p style="margin:20px 0 0">We are pleased to invite you as our ${esc((d.category||'').replace(/ Sponsorship$/,''))} sponsor to participate and exhibit your products at ${esc(S.eventName)} Exhibition, which is going to be held on ${esc(S.eventDates.replace(/ · /g,'-'))} at ${esc(S.venue)}.</p>
+    <div>Following our discussion, please find below the proposed sponsorship package:</div>
+    <div>Sponsorship Category: ${esc(d.category)}</div>
+    <div>Total Sponsorship Amount: ${esc(d.currency)} <span style="color:#e00">${n0(d.amount)}/-</span></div>
+    <div style="color:#e00">Includes:</div>
+    <ul style="margin:0;padding-left:26px;list-style:none">${inc.map(t=>`<li style="position:relative"><span style="position:absolute;left:-24px">➢</span>${esc(t)}</li>`).join('')}</ul>
+    <div style="font-weight:700;margin-top:2px">TERMS &amp; CONDITIONS<span style="font-weight:400">:</span></div>
+    <ol style="margin:4px 0 0;padding-left:26px">${terms.map(term).join('')}</ol>
+    <div>Thank you.</div>
+    <div style="font-family:Arial,sans-serif;font-size:17px;margin-top:14px">Best Regards,</div>
+    ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:50px;margin:4px 0 -6px">`:'<div style="height:14px"></div>'}
+    <div style="font-family:Arial,sans-serif;font-weight:700;font-size:17px">${esc(S.pmName)} (${esc(S.pmTitle)})</div>
+  </div></div>`;
+}
+
+const RENDER = {invoice, booking, confirmation:(d,S)=> d.layout==='sponsor' ? sponsorLetter(d,S) : confirmation(d,S), contract};
 function render(type, d, S){ return RENDER[type](d, S); }
 
 async function toPDF(container){
@@ -206,5 +253,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout};
+window.Docs = {TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, LETTER_LAYOUTS, defaultIncludes};
 })();

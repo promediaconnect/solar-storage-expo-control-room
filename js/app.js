@@ -15,6 +15,7 @@ const NAV = [
   {id:'branding', label:'Branding & Videos', ic:'brush', roles:['admin','expo','design','social']},
   {id:'social', label:'Social Calendar', ic:'cal', roles:['admin','social','design']},
   {id:'documents', label:'Documents', ic:'doc', roles:['admin','forms','expo']},
+  {id:'library', label:'Document Library', ic:'list', roles:['admin','forms','expo']},
   {id:'team', label:'Team & Roles', ic:'users', roles:['admin']},
   {id:'settings', label:'Settings', ic:'gear', roles:['admin']}
 ];
@@ -578,6 +579,7 @@ function viewDocuments(m){
     if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
     if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
     if(kind==='cur') return `<label class="f">${lab}<select data-f="${k}">${['PKR','USD'].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
+    if(kind==='clayout') return `<label class="f">${lab}<select data-clayout>${Object.entries(Docs.LETTER_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
     if(kind==='layout') return `<label class="f">${lab}<select data-layout>${Object.entries(Docs.INVOICE_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
     if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab} — green heading, grey details, amount (amounts add up to the total)</div>${(d.items||[]).map((it,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px;margin-bottom:8px;display:grid;gap:6px"><div class="row"><input data-it="${i}" data-ik="title" value="${esc(it.title||'')}" placeholder="Heading (green) e.g. 3 BUSES / Title Sponsor" style="flex:1"><input data-it="${i}" data-ik="amount" value="${esc(it.amount??'')}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div><textarea data-it="${i}" data-ik="desc" style="min-height:52px" placeholder="Details (grey) e.g. Booth no : 159-170">${esc(it.desc||'')}</textarea></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
@@ -589,7 +591,7 @@ function viewDocuments(m){
       <label class="f">Fill from exhibitor<select id="db"><option value="">— choose a brand —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${state.docBrand===b.id?'selected':''}>${esc(b.name)} · H${esc(b.hall)} · ${esc(b.booths)}</option>`).join('')}</select></label>
       <div class="sec-t">Details (all editable)</div>
       <div class="grid2">${Docs.F.common.map(field).join('')}</div>
-      ${Docs.F[t].map(field).join('')}
+      ${Docs.F[t].filter(([k])=> t!=='confirmation' || (d.layout==='sponsor' ? !['title','salutation'].includes(k) : !['invTitle','city','category','includes','letterTerms'].includes(k))).map(field).join('')}
       <div class="small muted">Logo, bank details, signature and stamp come from Settings.</div>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="dpdf">${icon('dl')}Download PDF</button><button class="btn" id="dsave">Save to history</button><button class="btn ghost" id="dreset">Reset</button></div>
@@ -610,6 +612,7 @@ function viewDocuments(m){
   $$('[data-f]',m).forEach(i=> i.addEventListener(i.type==='checkbox'||i.tagName==='SELECT'?'change':'input', ()=>{ d[i.dataset.f] = i.type==='checkbox' ? i.checked : i.value; refresh(); }));
   const sumItems = () => { const am = (d.items||[]).map(it=>String(it.amount??'').trim()).filter(Boolean); if(am.length){ d.amount = String(am.reduce((t,v)=>t+num(v),0)); const f = m.querySelector('[data-f="amount"]'); if(f) f.value = d.amount; } };
   $$('[data-it]',m).forEach(i=> i.addEventListener('input', ()=>{ d.items[+i.dataset.it][i.dataset.ik] = i.value; if(i.dataset.ik==='amount' && d.layout==='items') sumItems(); refresh(); }));
+  $('[data-clayout]',m)?.addEventListener('change', e=>{ d.layout = e.target.value; render(); });
   $('[data-layout]',m)?.addEventListener('change', e=>{ d.layout = e.target.value; Object.assign(d, Docs.invoiceLayout(d.layout, d)); render(); });
   $$('[data-rmit]',m).forEach(b=> b.onclick = ()=>{ d.items.splice(+b.dataset.rmit,1); render(); });
   $('#addit',m) && ($('#addit',m).onclick = ()=>{ d.items.push({title:'',desc:'',amount:''}); render(); });
@@ -637,6 +640,43 @@ function viewDocuments(m){
   wireItems($('#hist',m), ()=>render());
   $('#hf',m).onchange = e=>{ state.histBrand = e.target.value; render(); };
   $('#hup',m).onclick = ()=> uploadModal(state.histBrand || state.docBrand, ()=>render());
+}
+
+// ================= DOCUMENT LIBRARY =================
+const LIB_TYPES = [['all','All'],['invoice','Invoices'],['booking','Booking forms'],['contract','Contracts'],['confirmation','Confirmation letters'],['other','Other files']];
+const FILE_TO_TYPE = {'Invoice':'invoice','Signed booking form':'booking','Signed contract':'contract','Confirmation letter':'confirmation'};
+const libType = x => x.kind==='doc' ? x.rec.type : (FILE_TO_TYPE[x.rec.category] || 'other');
+function viewLibrary(m){
+  const f = state.lib ||= {type:'all', q:'', brand:'', src:''};
+  const all = itemsFor('').map(x=>({...x, t:libType(x)}));
+  const count = t => t==='all' ? all.length : all.filter(x=>x.t===t).length;
+  const q = f.q.toLowerCase();
+  const list = all.filter(x=> (f.type==='all'||x.t===f.type) && (!f.brand||x.brandId===f.brand) && (!f.src||(f.src==='made')===(x.kind==='doc'))
+    && (!q || `${x.label} ${x.ref} ${x.name} ${Store.get('brand',x.brandId)?.name||''} ${x.rec.data?.company||''} ${x.by}`.toLowerCase().includes(q)));
+  const inv = all.filter(x=>x.kind==='doc' && x.rec.type==='invoice');
+  const invTotal = inv.filter(x=>(x.rec.data.currency||'PKR')==='PKR').reduce((t,x)=>{ const d=x.rec.data, r=String(d.discount??'').trim(), disc=/%$/.test(r)?Math.round(num(d.amount)*num(r)/100):num(r); return t+num(d.amount)-disc; },0);
+  const bl = brands().sort((a,b)=>a.name.localeCompare(b.name));
+  m.innerHTML = topbar('Document Library', `<button class="btn" id="lup">${icon('up')}Upload file</button><a class="btn pri" href="#documents">${icon('plus')}New document</a>`) + `
+  <div class="kpis">
+    <div class="kpi"><div class="l">Invoices</div><div class="v">${count('invoice')}</div><div class="s">${money(invTotal)} invoiced</div></div>
+    <div class="kpi"><div class="l">Booking forms</div><div class="v">${count('booking')}</div></div>
+    <div class="kpi"><div class="l">Contracts</div><div class="v">${count('contract')}</div></div>
+    <div class="kpi"><div class="l">Confirmation letters</div><div class="v">${count('confirmation')}</div></div>
+    <div class="kpi"><div class="l">Other files</div><div class="v">${count('other')}</div><div class="s">payment slips, receipts…</div></div>
+  </div>
+  <div class="map-tools"><div class="seg">${LIB_TYPES.map(([k,l])=>`<button data-lt="${k}" class="${f.type===k?'on':''}">${l} <span class="muted small" style="color:inherit;opacity:.75">${count(k)}</span></button>`).join('')}</div></div>
+  <div class="filters"><input type="search" id="lq" placeholder="Search number, exhibitor, file name…" value="${esc(f.q)}">
+    <select id="lb"><option value="">All exhibitors</option>${bl.map(b=>`<option value="${esc(b.id)}" ${f.brand===b.id?'selected':''}>${esc(b.name)} · H${esc(b.hall)}</option>`).join('')}</select>
+    <select id="ls"><option value="">Made here + uploaded</option><option value="made" ${f.src==='made'?'selected':''}>Made here</option><option value="up" ${f.src==='up'?'selected':''}>Uploaded</option></select>
+    <span class="muted small">${list.length} document${list.length===1?'':'s'}</span></div>
+  <div id="lt">${itemsTable(list, {showBrand:true, canEdit:can('docs')})}</div>
+  <p class="small muted" style="margin:10px 0 0">Every invoice, booking form, contract and confirmation letter made in <b>Documents</b> is saved here automatically. Uploads are sorted by what you choose when uploading (e.g. “Signed contract” goes under Contracts).</p>`;
+  wireTop(m); wireItems($('#lt',m), ()=>render());
+  $$('[data-lt]',m).forEach(b=> b.onclick = ()=>{ f.type = b.dataset.lt; render(); });
+  $('#lq',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; render(); const i=$('#lq'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
+  $('#lb',m).onchange = e=>{ f.brand = e.target.value; render(); };
+  $('#ls',m).onchange = e=>{ f.src = e.target.value; render(); };
+  $('#lup',m).onclick = ()=> uploadModal(f.brand, ()=>render());
 }
 
 // ================= TEAM =================
@@ -689,7 +729,7 @@ function viewSettings(m){
   $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans that are missing? Brands already in the list are not changed.','Load')){ const n = await Store.seed(); render(); toast(n+' brands added'); } };
 }
 
-const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, team:viewTeam, settings:viewSettings};
+const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)
 let pend = false;

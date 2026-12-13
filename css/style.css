@@ -62,7 +62,7 @@ button,input,select,textarea{font:inherit;color:inherit}
  .side.open{transform:none;box-shadow:0 0 0 100vmax #0006}.btn.burger{display:inline-flex}}
 
 /* ---------- controls ---------- */
-.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:500;min-height:38px;white-space:nowrap}
+.btn{text-decoration:none;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:500;min-height:38px;white-space:nowrap}
 .btn:hover{border-color:#b9c7b6}
 .btn.pri{background:var(--green);border-color:var(--green);color:#fff}
 .btn.pri:hover{background:#185a2b}
