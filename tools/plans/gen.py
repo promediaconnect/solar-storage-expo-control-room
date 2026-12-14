@@ -1,3 +1,4 @@
+import os
 # Vector hall plans for Solar & Storage Pakistan 2027.
 # Writes, for each hall: plan_N.svg (static artwork, used by the website under the live booths)
 import base64, json, math, re, sys
@@ -19,6 +20,10 @@ FONTS = ''.join([
     font('Inter','inter/files/inter-latin-400-normal.woff2',400),
     font('Inter','inter/files/inter-latin-700-normal.woff2',700),
 ])
+_p = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'psa_logo.png')
+from PIL import Image as _I
+PSA_W, PSA_H = _I.open(_p).size
+PSA = 'data:image/png;base64,' + base64.b64encode(open(_p,'rb').read()).decode()
 LOGO = 'data:image/png;base64,' + base64.b64encode(open('/home/claude/vec/logo_white.png','rb').read()).decode()
 
 GREEN='#2e7438'; YELLOW='#f9e311'; INK='#1f1f1f'; LINE='#2b2b2b'; BLUE='#3d5a99'; LABEL='#47629a'
@@ -130,17 +135,10 @@ def footer(s, hall, y=1187, dx=0):
     s.text(589, yy, 'info@solarstoragepakistan.com', 24, 'Inter', 400, '#fff')
     s.add(f'<g transform="translate(985 {yy-22}) scale(1.05)" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z"/></g>')
     s.text(1017, yy, 'www.solarstoragepakistan.com', 24, 'Inter', 400, '#fff')
-    # PSA logo (vector)
+    # PSA logo (the official artwork, on a white card)
     px, py = 52-dx, y-4
     s.add(f'<rect x="{px}" y="{py}" width="157" height="64" rx="8" fill="#fff"/>')
-    sq = []
-    for i in range(3):
-        for j in range(3):
-            sq.append(f'<rect x="{px+9+j*10.5}" y="{py+9+i*9.5}" width="9" height="8" rx="1.6" fill="{"#2a4f96" if (i+j)%2==0 else "#3e6fc0"}"/>')
-    s.add(''.join(sq))
-    s.text(px+44, py+43, 'PSA', 44, 'Inter', 700, '#2a4f96', ls=-1)
-    s.text(px+145, py+17, '®', 9, 'Inter', 400, '#2a4f96', 'middle')
-    s.text(px+78, py+56, 'PAKISTAN SOLAR ASSOCIATION', 7.4, 'Inter', 700, '#2a4f96', 'middle', ls=0.2)
+    s.add(f'<image href="{PSA}" x="{px+7}" y="{py+7.5}" width="143" height="{143*PSA_H/PSA_W:.2f}"/>')
     # hall indicator
     hx, hy = 1395, y+20
     def tag(cx, cy, ang, label, on):
@@ -213,5 +211,5 @@ if __name__ == '__main__':
     blocks = json.loads(re.search(r'HALL_BLOCKS=(\{.*?\});', open('/home/claude/app/js/maps-data.js').read()).group(1))
     for h in sys.argv[1:] or ['1','2','3']:
         svg = build(int(h), specs.SPEC[h], blocks[h])
-        open(f'/home/claude/vec/plan_{h}.svg','w').write(svg)
+        open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', f'plan_{h}.svg'),'w').write(svg)
         print('plan', h, len(svg)//1024, 'KB')
