@@ -47,7 +47,7 @@ function defaults(type, brand, S){
     contact:b.contact||'', designation:b.designation||'', phone:b.phone||'', email:b.email||'', address:b.address||'', ntn:b.ntn||''
   };
   if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
-    return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true, showDue:true, receivedLabel:'Amount Received', dueLabel:'Total due'}; }
+    return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true, dueMode:'due', dueLabel:'Total due'}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
   if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
   if(type==='contract'){ const tier = b.sponsor && b.sponsor!=='None' ? b.sponsor : '';
@@ -63,7 +63,7 @@ function defaults(type, brand, S){
 // Form field definitions per type: [key,label,kind]
 const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
-  invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['receivedLabel','“Amount Received” wording'],['showDue','Show “Total due” line','bool'],['dueLabel','“Total due” wording'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
+  invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['dueMode','Last line (big amount)','duemode'],['dueLabel','Last line text (editable)'],['dueAmount','Last line amount — only for “Custom text” (empty = total due)'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
   confirmation:[['title','Heading'],['salutation','Dear …']],
   contract:[['layout','Contract format','ctlayout'],['city','City (under the company name)'],['invTitle','Heading'],['intro','Opening text (edit freely)','area'],['category','Sponsorship category'],['amountLabel','Amount label'],['includes','Includes — one per line','area'],['letterTerms','Terms & conditions — one per line, “Label: text” makes the label bold','area'],['closing','Closing line'],['regards','Sign-off'],['signer','Signed by'],['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
@@ -73,6 +73,7 @@ const PG = (w,h) => `width:${w}px;height:${h}px;background:#fff;position:relativ
 const PAGE = PG(794,1123);
 
 // ------------------------------ INVOICE ------------------------------
+const DUE_MODES = {due:{label:'Total due', name:'Total due'}, received:{label:'Amount Received', name:'Amount Received'}, custom:{label:'', name:'Custom text…'}};
 function invoice(d, S){
   const tier = d.showSponsor && d.sponsor && d.sponsor!=='None' ? ` <span style="color:#8bab2f;font-weight:700;font-size:21px">( ${esc(d.sponsor)} Sponsor )</span>` : '';
   const items = d.items||[], compact = items.every(it=>!String(it.desc||'').trim());
@@ -80,11 +81,14 @@ function invoice(d, S){
       <div style="line-height:1.45">${it.title?`<div style="font-size:19px;font-weight:700;color:#8bab2f">${esc(it.title)}</div>`:''}${it.desc?`<div style="font-size:19px;color:#555;white-space:pre-line">${esc(it.desc)}</div>`:''}</div>
       <div style="font-size:${compact?19:21}px;font-weight:700;color:#555;padding-right:42px;white-space:nowrap">${String(it.amount??'').trim()!==''?esc(d.currency)+' '+n0(it.amount):''}</div></div>`).join('');
   const showRec = d.showReceived ?? true;  // older saved invoices had no format option
-  const showDue = d.showDue ?? true;
   // discount: a fixed amount ("50000") or a percentage of the total ("10%")
   const dRaw = String(d.discount??'').trim(), disc = /%$/.test(dRaw) ? Math.round(num(d.amount)*num(dRaw)/100) : num(dRaw);
   const net = num(d.amount) - disc;
   const due = net - (showRec ? num(d.received) : 0);
+  // last line: Total due / Amount Received / custom text, the wording can always be edited
+  const mode = d.dueMode || 'due';
+  const lastLabel = d.dueLabel || DUE_MODES[mode].label;
+  const lastAmt = mode==='received' ? num(d.received) : (mode==='custom' && String(d.dueAmount??'').trim()!=='' ? num(d.dueAmount) : due);
   const tight = disc>0 || items.length>3;   // more lines: tighten the lower part so it fits the page
   const bpad = tight ? 5 : 8;
   const bankRows = () => [['Bank',S.bankName],['Account title',S.accTitle],['Account  no.',S.accNo],['IBAN',S.iban],['SWIFT',S.swift]].map(([k,v])=>`<tr><td style="padding:${bpad}px 0;border-bottom:1.5px solid #e6e6e6;color:#555;width:125px">${k}</td><td style="padding:${bpad}px 0;border-bottom:1.5px solid #e6e6e6;font-weight:700">${esc(v)}</td></tr>`).join('');
@@ -99,8 +103,8 @@ function invoice(d, S){
     <div style="font-size:21px;font-weight:700;padding:0 2px 10px;border-bottom:2px solid #e6e6e6">Description</div>${rows}
     ${disc>0?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px"><b style="font-size:15px">Subtotal</b><b style="font-size:21px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.amount)}</b></div>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px"><b style="font-size:15px;color:#8bab2f">${esc(d.discountLabel||'Discount')}${/%$/.test(dRaw)?' ('+esc(dRaw)+')':''}</b><b style="font-size:21px;color:#8bab2f;padding-right:42px">− ${esc(d.currency)} ${n0(disc)}</b></div>`:''}
-    ${showRec?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${disc>0?6:28}px"><b style="font-size:15px">${esc(d.receivedLabel||'Amount Received')}</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>`:''}
-    ${showDue?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${showRec?4:(disc>0?10:56)}px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">${esc(d.dueLabel||'Total due')}</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(due)}</b></div>`:`<div style="margin-top:${showRec?18:28}px;border-bottom:2.5px solid #111"></div>`}
+    ${showRec?`<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${disc>0?6:28}px"><b style="font-size:15px">Amount Received</b><b style="font-size:26px;color:#555;padding-right:42px">${esc(d.currency)} ${n0(d.received)}</b></div>`:''}
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:${showRec?4:(disc>0?10:56)}px;padding-bottom:18px;border-bottom:2.5px solid #111"><b style="font-size:15px">${esc(lastLabel)}</b><b style="font-size:38px;color:#222;padding-right:42px">${esc(d.currency)} ${n0(lastAmt)}</b></div>
   <div style="width:420px;margin:${tight?22:(items.length>2?28:46)}px 0 0 1px">
     <div style="font-size:11.5px;font-weight:700;letter-spacing:2.6px;color:#555;margin-bottom:8px">PAYMENT — BANK TRANSFER</div>
     <table style="width:100%;border-collapse:collapse;font-size:13.5px">${bankRows()}</table>
@@ -256,5 +260,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes};
+window.Docs = {DUE_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes};
 })();

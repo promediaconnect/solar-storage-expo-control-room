@@ -705,12 +705,13 @@ function viewDocuments(m){
   if(!state.docData) state.docData = Docs.defaults(t, Store.get('brand', state.docBrand), st);
   const d = state.docData;
   const field = ([k, lab, kind]) => {
-    if(kind==='bool') return `<label class="chk"><input type="checkbox" data-f="${k}" ${(k==='showDue'||k==='showReceived') ? ((d[k] ?? true)?'checked':'') : (d[k]?'checked':'')}>${lab}</label>`;
+    if(kind==='bool') return `<label class="chk"><input type="checkbox" data-f="${k}" ${k==='showReceived' ? ((d[k] ?? true)?'checked':'') : (d[k]?'checked':'')}>${lab}</label>`;
     if(kind==='area') return `<label class="f">${lab}<textarea data-f="${k}" style="min-height:110px">${esc(d[k])}</textarea></label>`;
     if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
     if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
     if(kind==='cur') return `<label class="f">${lab}<select data-f="${k}">${['PKR','USD'].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
     if(kind==='ctlayout') return `<label class="f">${lab}<select data-clayout>${Object.entries(Docs.CONTRACT_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
+    if(kind==='duemode') return `<label class="f">${lab}<select data-duemode>${Object.entries(Docs.DUE_MODES).map(([k2,v])=>`<option value="${k2}" ${(d.dueMode||'due')===k2?'selected':''}>${v.name}</option>`).join('')}</select></label>`;
     if(kind==='layout') return `<label class="f">${lab}<select data-layout>${Object.entries(Docs.INVOICE_LAYOUTS).map(([k,v])=>`<option value="${k}" ${d.layout===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
     if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab} — green heading, grey details, amount (amounts add up to the total)</div>${(d.items||[]).map((it,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px;margin-bottom:8px;display:grid;gap:6px"><div class="row"><input data-it="${i}" data-ik="title" value="${esc(it.title||'')}" placeholder="Heading (green) e.g. 3 BUSES / Title Sponsor" style="flex:1"><input data-it="${i}" data-ik="amount" value="${esc(it.amount??'')}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div><textarea data-it="${i}" data-ik="desc" style="min-height:52px" placeholder="Details (grey) e.g. Booth no : 159-170">${esc(it.desc||'')}</textarea></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
@@ -744,6 +745,7 @@ function viewDocuments(m){
   const sumItems = () => { const am = (d.items||[]).map(it=>String(it.amount??'').trim()).filter(Boolean); if(am.length){ d.amount = String(am.reduce((t,v)=>t+num(v),0)); const f = m.querySelector('[data-f="amount"]'); if(f) f.value = d.amount; } };
   $$('[data-it]',m).forEach(i=> i.addEventListener('input', ()=>{ d.items[+i.dataset.it][i.dataset.ik] = i.value; if(i.dataset.ik==='amount' && d.layout==='items') sumItems(); refresh(); }));
   $('[data-clayout]',m)?.addEventListener('change', e=>{ d.layout = e.target.value; render(); });
+  $('[data-duemode]',m)?.addEventListener('change', e=>{ d.dueMode = e.target.value; const lb = Docs.DUE_MODES[d.dueMode].label; if(lb) d.dueLabel = lb; else if(['Total due','Amount Received'].includes(d.dueLabel)) d.dueLabel = ''; render(); });
   $('[data-layout]',m)?.addEventListener('change', e=>{ d.layout = e.target.value; Object.assign(d, Docs.invoiceLayout(d.layout, d)); render(); });
   $$('[data-rmit]',m).forEach(b=> b.onclick = ()=>{ d.items.splice(+b.dataset.rmit,1); render(); });
   $('#addit',m) && ($('#addit',m).onclick = ()=>{ d.items.push({title:'',desc:'',amount:''}); render(); });
