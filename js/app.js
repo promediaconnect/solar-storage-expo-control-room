@@ -232,7 +232,9 @@ async function viewItem(kind, id){
 async function deleteItem(kind, id){
   const rec = Store.get(kind, id); if(!rec) return false;
   if(!(await confirmBox(`Delete ${kind==='file'?rec.name:Docs.TYPES[rec.type]?.label+' '+(rec.data?.number||'')}?`))) return false;
-  await Store.dropBlob(kind==='file'?rec:rec.pdf); await Store.remove(kind, id); return true;
+  await Store.dropBlob(kind==='file'?rec:rec.pdf); await Store.remove(kind, id);
+  if(kind==='doc' && rec.type==='invoice' && window.syncInvoiceBookings) try{ await window.syncInvoiceBookings(rec, true); }catch(e){ console.warn(e); }
+  return true;
 }
 function uploadModal(brandId, onDone){
   const bl = brands().sort((a,b)=>a.name.localeCompare(b.name));
@@ -664,6 +666,7 @@ function viewDocuments(m){
     const rec = {id: d._docId || Store.uid(), type:t, brandId:state.docBrand, data:{...d}, createdBy:Store.me.name}; d._docId = rec.id;
     const existing = Store.get('doc', rec.id); if(existing) rec.createdAt = existing.createdAt;
     await Store.save('doc', rec, true);
+    if(t==='invoice' && window.syncInvoiceBookings){ try{ const r = await window.syncInvoiceBookings(rec); if(r.bus||r.ooh) toast(`Buses / OOH lists updated from this invoice`); }catch(e){ console.warn('booking sync failed', e); } }
     if(!existing && t==='invoice' && String(d.number)===String(st.invoiceNext)) await Store.saveSettings({invoiceNext: +st.invoiceNext+1});
     else if(!existing && t==='contract') await Store.saveSettings({contractNext: +st.contractNext+1});
   };

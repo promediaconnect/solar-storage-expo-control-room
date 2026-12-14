@@ -86,6 +86,66 @@ async function exportXlsx(rows, sheet, file){
   await UI.saveFile(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), file);
 }
 
+
+// ---------- invoices -> bookings ----------
+// Reads the lines of an invoice ("3 BUSES", "Solis - 3 OOH Sites", "Bus Branding") and keeps the
+// Buses and OOH lists in step: re-saving the invoice updates the same bookings, never duplicates.
+const BUS_RE = /\bbus(es)?\b/i, OOH_RE = /\b(ooh|billboards?|hoardings?|unipoles?|smd|streamers?|sites?)\b/i;
+function lineInfo(it){
+  const title = String(it.title||'').trim(), text = `${title} ${it.desc||''}`;
+  const kind = BUS_RE.test(text) ? 'bus' : OOH_RE.test(text) ? 'ooh' : '';
+  if(!kind) return null;
+  const n = (text.match(kind==='bus' ? /(\d+)\s*(?:x\s*)?(?:branded\s+)?bus/i : /(\d+)\s*(?:x\s*)?(?:ooh|billboard|hoarding|unipole|smd|streamer|site)/i) || [])[1];
+  const pre = (title.match(/^(.+?)\s+[-–—:]\s+/) || [])[1] || '';   // "Solis - 3 BUSES" -> Solis
+  return {kind, count: n ? +n : (kind==='ooh' ? 1 : ''), client: pre.trim(), amount: String(it.amount||'').trim(), text: title || String(it.desc||'').trim()};
+}
+function clientFor(info, rec){
+  const d = rec.data||{};
+  if(info.client){
+    const b = A.brands().find(b=> b.name.toLowerCase()===info.client.toLowerCase() || (b.company||'').toLowerCase()===info.client.toLowerCase());
+    return b ? {clientType:'brand', brandId:b.id, clientName:''} : {clientType:'other', brandId:'', clientName:info.client};
+  }
+  const bid = rec.brandId || d.brandId;
+  return bid ? {clientType:'brand', brandId:bid, clientName:''} : {clientType:'other', brandId:'', clientName: d.brandName || d.company || ''};
+}
+const FREE = {brandId:'', clientName:'', clientType:'brand', billing:'', amount:'', from:'', to:'', design:'', invoiceId:'', invLine:'', invoiceNo:''};
+async function syncInvoice(rec, remove=false){
+  if(!rec || rec.type!=='invoice') return {bus:0, ooh:0};
+  const d = rec.data||{}, no = d.number||'', lines = remove ? [] : (d.items||[]).map(lineInfo);
+  let nb = 0, no2 = 0;
+  // buses: one booking per invoice line
+  const myBus = Store.all('bus').filter(r=>r.invoiceId===rec.id);
+  for(const [i, info] of lines.entries()){ if(!info || info.kind!=='bus') continue;
+    const r = myBus.find(x=>+x.invLine===i) || {id:Store.uid(), city:'Lahore'};
+    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount, invoiceId: rec.id, invLine: i, invoiceNo: no,
+      type: r.type || (info.count ? '' : info.text), notes: r.notes || `From invoice ${no}`});
+    await Store.save('bus', r, true); nb++;
+  }
+  for(const r of myBus) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='bus') await Store.remove('bus', r.id);
+  // OOH: book as many sites as the line says, using free sites first, else "to be assigned" rows
+  const myOoh = Store.all('ooh').filter(r=>r.invoiceId===rec.id);
+  for(const [i, info] of lines.entries()){ if(!info || info.kind!=='ooh') continue;
+    const have = myOoh.filter(r=>+r.invLine===i), want = info.count || 1, per = info.amount ? String(Math.round(num(info.amount)/want)) : '';
+    const book = {...clientFor(info, rec), billing:'Paid', amount: per, invoiceId: rec.id, invLine: i, invoiceNo: no};
+    for(const r of have.slice(want)){ if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
+    const keep = have.slice(0, want);
+    for(const r of keep){ Object.assign(r, book); await Store.save('ooh', r, true); }
+    let need = want - keep.length;
+    for(const r of Store.all('ooh').filter(r=>!isBooked(r) && !r.placeholder).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''),undefined,{numeric:true}))){
+      if(need<=0) break; Object.assign(r, book); await Store.save('ooh', r, true); need--; }
+    for(let k=0; k<need; k++){ const n = keep.length + (want - keep.length - need) + k + 1;
+      await Store.save('ooh', {id:Store.uid(), code:`INV${no}-${i+1}.${n}`, location:'To be assigned', city:'Lahore', placeholder:true, ...book}, true); }
+    no2 += want;
+  }
+  for(const r of myOoh) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='ooh'){ if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
+  return {bus:nb, ooh:no2};
+}
+window.syncInvoiceBookings = syncInvoice;
+async function syncAll(){
+  let b = 0, o = 0; for(const rec of Store.all('doc').filter(x=>x.type==='invoice')){ const r = await syncInvoice(rec); b += r.bus; o += r.ooh; }
+  toast(`Updated from invoices: ${b} bus line${b===1?'':'s'}, ${o} OOH site${o===1?'':'s'}`); A.render();
+}
+
 // ================= OOH =================
 function siteModal(site){
   const isNew = !site; const r = site ? structuredClone(site) : {id:Store.uid(), code:'', city:'Lahore', clientType:'brand'};
@@ -180,7 +240,7 @@ function viewOOH(m){
   // per-client summary
   const byClient = {}; booked.forEach(r=>{ const k = r.clientType==='other' ? 'o:'+r.clientName : 'b:'+r.brandId; (byClient[k] ||= {name:clientName(r), brandId:r.brandId, sites:[], amount:0}); byClient[k].sites.push(r); byClient[k].amount += num(r.amount); });
   const clients = Object.values(byClient).sort((a,b)=>b.sites.length-a.sites.length);
-  m.innerHTML = A.topbar('OOH / Billboards', `${ed?`<button class="btn" id="cols">Columns</button><button class="btn" id="imp">${icon('up')}Import list</button><button class="btn" id="bulk">Add many</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add site</button>`:''}`) + `
+  m.innerHTML = A.topbar('OOH / Billboards', `${ed?`<button class="btn" id="cols">Columns</button><button class="btn" id="imp">${icon('up')}Import list</button><button class="btn" id="bulk">Add many</button><button class="btn" id="syncinv" title="Book sites for every OOH line on saved invoices">Update from invoices</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add site</button>`:''}`) + `
   <div class="kpis">
     <div class="kpi hero"><div class="l">Sites</div><div class="v">${all.length}</div><div class="s">${booked.length} booked · ${all.length-booked.length} available</div></div>
     <div class="kpi"><div class="l">Booked sites</div><div class="v">${booked.length}</div><div class="s">${clients.length} client${clients.length===1?'':'s'}</div></div>
@@ -208,7 +268,7 @@ function viewOOH(m){
   ${clients.length ? `<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Client</th><th class="num">Sites</th><th>Locations</th><th>Billing</th><th class="num">Amount</th><th></th></tr></thead><tbody>
     ${clients.map((c,i)=>`<tr><td class="bname">${esc(c.name)}${c.brandId?'':' <span class="tag st-Lead">other client</span>'}</td><td class="num">${c.sites.length}</td><td class="small">${esc(c.sites.slice(0,3).map(s=>s.location||s.code).join('; '))}${c.sites.length>3?' …':''}</td><td>${[...new Set(c.sites.map(s=>s.billing).filter(Boolean))].map(billTag).join(' ')}</td><td class="num">${c.amount?money(c.amount):''}</td>
     <td>${A.can('docs')?`<button class="btn sm" data-inv="${i}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No bookings yet.</div>'}</div>`;
-  A.wireTop(m);
+  A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   const rer = id => { const pos = $('#'+id,m)?.selectionStart; A.render(); const i = $('#'+id); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch(_){} } };
   $('#q',m).oninput = e=>{ f.q = e.target.value; rer('q'); };
   [['fs','status'],['ft','type'],['fc','city'],['fb','client']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k] = e.target.value; A.render(); });
@@ -273,7 +333,7 @@ function viewBuses(m){
   const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!q || `${clientName(r)} ${r.type} ${r.city} ${r.route} ${r.busNos} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const total = all.reduce((t,r)=>t+num(r.buses),0), foc = all.filter(r=>(r.billing||'').startsWith('FOC')).reduce((t,r)=>t+num(r.buses),0);
   const value = all.reduce((t,r)=>t+num(r.amount),0), xc = cols('busCols'), ed = A.can('ooh');
-  m.innerHTML = A.topbar('Buses', `${ed?`<button class="btn" id="cols">Columns</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add bus booking</button>`:''}`) + `
+  m.innerHTML = A.topbar('Buses', `${ed?`<button class="btn" id="cols">Columns</button><button class="btn" id="syncinv" title="Add a booking for every bus line on saved invoices">Update from invoices</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add bus booking</button>`:''}`) + `
   <div class="kpis">
     <div class="kpi hero"><div class="l">Buses booked</div><div class="v">${total}</div><div class="s">${all.length} booking${all.length===1?'':'s'}</div></div>
     <div class="kpi"><div class="l">Clients</div><div class="v">${new Set(all.map(clientName)).size}</div></div>
@@ -289,7 +349,7 @@ function viewBuses(m){
     ${xc.map(c=>`<td class="small">${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${billTag(r.billing)}</td><td class="num">${r.amount?money(r.amount):''}</td><td class="small" style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td><td>${designTag(r.design)}</td>
     <td onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No bus bookings yet.</div></td></tr>`}
   </tbody></table></div>`;
-  A.wireTop(m);
+  A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
   $('#fb',m).onchange = e=>{ f.billing = e.target.value; A.render(); };
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> busModal(Store.get('bus', tr.dataset.id)));
