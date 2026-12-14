@@ -229,3 +229,7 @@ table.t td.c,table.t th.c{text-align:center}
 .fmap-view:active{cursor:grabbing}
 .fmap-in{transform-origin:0 0;position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 .fmap-in svg{display:block;box-shadow:0 10px 40px #0006}
+
+.map-box{position:relative}
+.map-fs{position:absolute;right:14px;bottom:14px;width:40px;height:40px;border-radius:10px;border:0;background:#fffffff0;color:#1f6b34;box-shadow:0 2px 10px #0003;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
+.map-fs:hover{background:#fff;color:#0f3d1e;transform:scale(1.06)}

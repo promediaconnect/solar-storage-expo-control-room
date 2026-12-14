@@ -373,7 +373,7 @@ function viewFloor(m){
     ${hlHere.length?`<button class="btn sm" id="hljpg">${icon('dl')}Download highlighted JPG</button><button class="btn sm" id="hlclr">Clear</button>`:''}
     <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${state.editNums?'<b>Editing numbers:</b> click any booth to change its number.':can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
   <div class="map-side"><div>
-    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl})}</div>
+    <div class="map-box"><div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl})}</div><button class="map-fs" id="fullmap2" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
     <div class="legend"><span><i style="background:#c4dea4"></i>Under mezzanine stall</span><span><i style="background:#f7e76e"></i>3×3 meter stall</span><span><i style="background:#fff"></i>Free booth (when highlighted)</span><span><i style="background:#ffb27a"></i>Selected</span><span><i style="background:#ff9b8a"></i>Double-booked</span><span>Sponsor tags (TITLE, PLATINUM, DIAMOND, GOLD) are added under the brand automatically.</span></div>
     <div id="selbar"></div>
   </div>
@@ -385,6 +385,7 @@ function viewFloor(m){
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
   $('#fullmap',m).onclick = ()=> fullMap(h, hl);
+  $('#fullmap2',m).onclick = ()=> fullMap(h, hl);
   $('#ledit',m) && ($('#ledit',m).onclick = ()=> window.openLayoutEditor(h));
   $('#ednum',m) && ($('#ednum',m).onchange = e => { state.editNums = e.target.checked; state.sel.clear(); render(); });
   $('#hlpick',m).onchange = e => { if(e.target.value){ state.hl.add(e.target.value); render(); } };
