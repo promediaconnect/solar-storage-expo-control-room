@@ -110,7 +110,7 @@ function invoice(d, S){
   <img src="${esc(img(S,'sign'))}" style="position:absolute;left:650px;top:1030px;width:134px">
   <div style="position:absolute;left:615px;width:233px;top:1120px;border-top:2px solid #111"></div>
   <div style="position:absolute;left:615px;width:233px;top:1134px;text-align:center"><div style="font-size:17px;font-weight:700">${esc(S.signName)}</div><div style="font-size:13px;letter-spacing:1.5px;color:#444">${esc(String(S.signTitle).toUpperCase())}</div></div>
-  <div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#8bab2f;color:#fff;font-weight:700;font-size:16px;display:grid;place-items:center">${esc(S.email)}</div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:#8bab2f;color:#fff;font-weight:600;font-size:14.5px;display:flex;align-items:center;justify-content:center;gap:34px"><span style="display:flex;align-items:center;gap:7px"><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.3 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.3.2 2.5.6 3.6a1 1 0 0 1-.3 1z"/></svg>${esc(S.invPhone || '0321 1290345')}</span><span style="display:flex;align-items:center;gap:7px"><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M2 4h20v2l-10 6L2 6zM2 8l10 6 10-6v10H2z"/></svg>${esc(S.email)}</span><span style="display:flex;align-items:center;gap:7px"><svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5z"/></svg>${esc(S.invAddress || '10/E2 Model Town, Lahore, Pakistan')}</span></div>
   </div>`;
 }
 
