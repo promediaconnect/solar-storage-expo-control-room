@@ -34,7 +34,7 @@ const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','Wha
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
 
-let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
 
 const brands = () => Store.all('brand');
 const S = () => Store.settings();
@@ -323,8 +323,9 @@ function brandModal(b, prefill){
     <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
     ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
-    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!can('brand')?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
+    foot: (!isNew && HallMap.HALLS.includes(b.hall) && parseBooths(b.booths).length ? `<button class="btn left" data-hlplan title="Floor plan with ${esc(b.name)} framed in red">${icon('dl')}Highlighted plan</button>` : '') + (ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!can('brand')?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`),
     onMount(el, close){
+      el.querySelector('[data-hlplan]')?.addEventListener('click', ()=> highlightJPG(b.hall, [b.id]));
       const f = n => el.querySelector(`[name="${n}"]`);
       if(ro) $$('input,select,textarea,label.btn,#lrm', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
       const upd = () => {
@@ -358,14 +359,18 @@ function brandModal(b, prefill){
 function viewFloor(m){
   const h = state.hall, all = brands(), occ = HallMap.occupancy(all, h);
   const list = all.filter(b=>b.hall===h).sort((a,b)=>a.name.localeCompare(b.name));
+  const hlHere = list.filter(b=>state.hl.has(b.id)), hl = hlHere.map(b=>b.id);
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
   m.innerHTML = topbar('Floor Plans', `<button class="btn" id="svg1" title="Vector file — opens in Adobe Illustrator">${icon('dl')}Hall ${h} vector (SVG)</button><button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
+    <select id="hlpick" style="width:auto;min-height:32px;padding:4px 8px" title="Frame a brand in red, then download and send"><option value="">Highlight a brand…</option>${list.filter(b=>!state.hl.has(b.id) && parseBooths(b.booths).length).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>
+    ${hlHere.map(b=>`<span class="hlchip">${esc(b.name)}<button data-unhl="${esc(b.id)}" aria-label="Remove highlight">×</button></span>`).join('')}
+    ${hlHere.length?`<button class="btn sm" id="hljpg">${icon('dl')}Download highlighted JPG</button><button class="btn sm" id="hlclr">Clear</button>`:''}
     <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
   <div class="map-side"><div>
-    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos})}</div>
+    <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl})}</div>
     <div class="legend"><span><i style="background:#c4dea4"></i>Under mezzanine stall</span><span><i style="background:#f7e76e"></i>3×3 meter stall</span><span><i style="background:#fff"></i>Free booth (when highlighted)</span><span><i style="background:#ffb27a"></i>Selected</span><span><i style="background:#ff9b8a"></i>Double-booked</span><span>Sponsor tags (TITLE, PLATINUM, DIAMOND, GOLD) are added under the brand automatically.</span></div>
     <div id="selbar"></div>
   </div>
@@ -376,6 +381,10 @@ function viewFloor(m){
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
+  $('#hlpick',m).onchange = e => { if(e.target.value){ state.hl.add(e.target.value); render(); } };
+  $$('[data-unhl]',m).forEach(x=> x.onclick = ()=>{ state.hl.delete(x.dataset.unhl); render(); });
+  $('#hlclr',m) && ($('#hlclr',m).onclick = ()=>{ state.hl.clear(); render(); });
+  $('#hljpg',m) && ($('#hljpg',m).onclick = ()=> highlightJPG(h, hl));
   $('#add',m) && ($('#add',m).onclick = ()=> brandModal(null, {hall:h}));
   $$('.mini-list .it', m).forEach(it=> it.onclick = ()=> brandModal(Store.get('brand', it.dataset.id)));
   $('#mapw',m).addEventListener('click', e=>{
@@ -383,7 +392,7 @@ function viewFloor(m){
     const o = occ[n]; if(o){ brandModal(o[0]); return; }
     if(!can('brand')) return;
     state.sel.has(n) ? state.sel.delete(n) : state.sel.add(n);
-    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos}); selbar();
+    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl}); selbar();
   });
   const selbar = () => {
     const el = $('#selbar', m); const arr = [...state.sel];
@@ -399,17 +408,23 @@ function viewFloor(m){
       b.hall = h; b.booths = compactBooths([...parseBooths(b.booths), ...arr]); await Store.save('brand', b); state.sel.clear(); toast('Booths added to '+b.name); };
   };
   selbar();
-  $('#pdf1',m).onclick = ()=> mapPDF([h]);
+  $('#pdf1',m).onclick = ()=> mapPDF([h], hl);
   $('#svg1',m).onclick = async ()=>{ toast('Building vector file…');
-    try{ await UI.saveFile(await HallMap.exportSVG(h, brands(), {showLogos:state.showLogos}), `Solar-Storage-2027-Hall-${h}.svg`); }catch(e){ console.error(e); toast('Vector export failed: '+e.message); } };
+    try{ await UI.saveFile(await HallMap.exportSVG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'svg')); }catch(e){ console.error(e); toast('Vector export failed: '+e.message); } };
   $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
-    try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos}), `Solar-Storage-2027-Hall-${h}.jpg`); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
+    try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
 }
-async function mapPDF(halls){
+const planName = (h, ids, ext) => { const names = ids.map(id=>Store.get('brand',id)?.name).filter(Boolean).map(n=>n.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,''));
+  return `Solar-Storage-2027-Hall-${h}${names.length?'-'+names.join('-'):''}.${ext}`; };
+async function highlightJPG(h, ids){
+  toast('Building highlighted plan…');
+  try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:ids}), planName(h, ids, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); }
+}
+async function mapPDF(halls, hl=[]){
   toast('Building PDF…');
-  try{ const blob = await HallMap.exportPDF(halls, brands(), {showLogos:state.showLogos, withList:true});
-    await UI.saveFile(blob, halls.length>1 ? 'Solar-Storage-2027-All-Halls.pdf' : `Solar-Storage-2027-Hall-${halls[0]}.pdf`);
+  try{ const blob = await HallMap.exportPDF(halls, brands(), {showLogos:state.showLogos, withList:true, highlight:hl});
+    await UI.saveFile(blob, halls.length>1 ? 'Solar-Storage-2027-All-Halls.pdf' : planName(halls[0], hl, 'pdf'));
   }catch(e){ console.error(e); toast('PDF failed: '+e.message); }
 }
 

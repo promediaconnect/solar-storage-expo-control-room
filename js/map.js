@@ -68,7 +68,7 @@ const CELL = {g:'#c5dfa6', y:'#f8e76f'};
 const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start'], Silver:['SILVER','#7b8591','start']};
 function blockCells([bx,by,bw,bh,grid]){ const out=[]; grid.forEach((row,ri)=>{ const cw=bw/row.length, ch=bh/grid.length; row.forEach((n,ci)=> out.push({n:String(n).toUpperCase(), raw:String(n), x:bx+ci*cw, y:by+ri*ch, w:cw, h:ch, ri, ci, rows:grid.length, cols:row.length})); }); return out; }
 function svg(opts){
-  const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS=''} = opts;
+  const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS='', highlight=[]} = opts;
   const [, H] = SZ(hall), occ = occupancy(brands, hall), printed = PRINTED[hall];
   const blocks = window.HALL_BLOCKS[hall]||[], masks = window.HALL_MASKS?.[hall]||[];
   const live = brands.filter(b=>b.hall===hall && b.status!=='Cancelled');
@@ -136,6 +136,15 @@ function svg(opts){
     if(sel){ fill = '#ff8a3d'; op = .55; } else if(o && o.length>1){ fill = '#ff5a40'; op = .45; } else if(showFree && !o){ fill = '#ffffff'; op = .8; }
     s += `<rect class="cell" data-b="${esc(c.n)}" x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="${fill}" fill-opacity="${op}" stroke="${sel?'#e4002b':'none'}" stroke-width="${sel?2:0}"/>`;
   }));
+  // brand highlight: a bold red frame around the brand's booths (one frame per block)
+  const hl = new Set(highlight);
+  live.filter(b=>hl.has(b.id)).forEach(b=>{
+    const groups = {}; parseBooths(b.booths).forEach(n=>{ const c = GEO[hall][n]; if(c) (groups[c.block] ||= []).push(c); });
+    Object.values(groups).forEach(cells=>{
+      const x0=Math.min(...cells.map(c=>c.x)), y0=Math.min(...cells.map(c=>c.y)), x1=Math.max(...cells.map(c=>c.x+c.w)), y1=Math.max(...cells.map(c=>c.y+c.h));
+      s += `<rect x="${x0-2.5}" y="${y0-2.5}" width="${x1-x0+5}" height="${y1-y0+5}" fill="none" stroke="#e8141c" stroke-width="4.5" pointer-events="none"/>`;
+    });
+  });
   return s + `</svg>`;
 }
 
@@ -160,31 +169,31 @@ async function svgToCanvas(markup, scale=2, H=1284){
 }
 
 // One hall as an editable vector file (SVG: opens in Adobe Illustrator, Inkscape, browsers)
-async function exportSVG(h, brands, {showLogos=false}={}){
+async function exportSVG(h, brands, {showLogos=false, highlight=[]}={}){
   const [, H] = SZ(h);
   const base = await (await fetch(IMG[h])).text();
   const inner = base.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  const live = svg({hall:h, brands, showLogos, bg:'data:,', fontCSS: await embedFonts()});
+  const live = svg({hall:h, brands, showLogos, highlight, bg:'data:,', fontCSS: await embedFonts()});
   const liveInner = live.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace(/<image href="data:," [^>]*\/>/, '');
   const out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W*3}" height="${H*3}"><g id="plan">${inner}</g><g id="booths">${liveInner.replace(/<rect class="cell"[^>]*fill="transparent"[^>]*\/>/g,'')}</g></svg>`;
   return new Blob([out], {type:'image/svg+xml'});
 }
 
 // One hall as a high-resolution JPG image
-async function exportJPG(h, brands, {showLogos=false}={}){
+async function exportJPG(h, brands, {showLogos=false, highlight=[]}={}){
   const H = SZ(h)[1];
-  const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
+  const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
   return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.93));
 }
 
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
-async function exportPDF(halls, brands, {showLogos=false, withList=true}={}){
+async function exportPDF(halls, brands, {showLogos=false, withList=true, highlight=[]}={}){
   const { jsPDF } = window.jspdf; const pdf = new jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const pw=297, ph=210; let first = true;
   for(const h of halls){
     if(!first) pdf.addPage(); first=false;
     const H = SZ(h)[1];
-    const c = await svgToCanvas(svg({hall:h, brands, showLogos, bg: await bgData(h), fontCSS: await embedFonts()}), 2.5, H);
+    const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, bg: await bgData(h), fontCSS: await embedFonts()}), 2.5, H);
     const k = Math.min(pw/W, ph/H), iw=W*k, ih=H*k;
     pdf.addImage(c.toDataURL('image/jpeg', .9), 'JPEG', (pw-iw)/2, (ph-ih)/2, iw, ih);
   }
