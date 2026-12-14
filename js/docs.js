@@ -27,11 +27,11 @@ function defaultIncludes(tier, d){
 }
 
 // The three invoice formats in use
-const INVOICE_LAYOUTS = {booth:'Booth / sponsorship (no payment yet)', received:'Booth with amount received', items:'Itemised (buses, OOH sites, extras)'};
+const INVOICE_LAYOUTS = {booth:'Booth / sponsorship (no payment yet)', received:'Booth with amount received', items:'Itemised (buses, billboards, extras)'};
 function invoiceLayout(layout, d){
   const lines2 = `Booth no : ${d.booths||''}\nHall-${d.hall||''} , ${d.sqm||''} SQM`;
   const sp = d.sponsor && d.sponsor!=='None' ? d.sponsor+' Sponsor' : '';
-  if(layout==='items') return {showReceived:false, showSponsor:false, items:[{title:'3 BUSES', desc:'', amount:''},{title:'3 OOH Sites', desc:'', amount:''}]};
+  if(layout==='items') return {showReceived:false, showSponsor:false, items:[{title:'3 BUSES', desc:'', amount:''},{title:'3 Billboards', desc:'', amount:''}]};
   if(layout==='received') return {showReceived:true, showSponsor:true, items:[{title:sp, desc:lines2, amount:d.amount||''}]};
   return {showReceived:false, showSponsor:true, items:[{title:sp, desc:lines2, amount:''}]};
 }
