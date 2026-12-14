@@ -281,7 +281,7 @@ function viewOOH(m){
     ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?'Booked':'Available', 'Booked by':clientName(r), Billing:r.billing||'', 'Amount (PKR)':num(r.amount)||'', From:r.from||'', To:r.to||'',
     'Design status':r.design||'', 'Design file':r.designLink||'', 'Map link':r.mapLink||'', Notes:r.notes||''})), 'OOH sites', `Solar-Storage-2027-OOH-sites.xlsx`);
   $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const c = clients[+b.dataset.inv];
-    const items = [{title:`${c.sites.length} Billboard${c.sites.length>1?'s':''}`, desc:c.sites.map(s=>[s.location||s.code, s.city, s.size].filter(Boolean).join(' · ')).slice(0,6).join('\n')+(c.sites.length>6?`\n+ ${c.sites.length-6} more sites`:''), amount: c.amount ? String(c.amount) : ''}];
+    const items = [{title:`${c.sites.length} Billboard${c.sites.length>1?'s':''} (Main sites)`, desc:c.sites.map(s=>[s.location||s.code, s.city, s.size].filter(Boolean).join(' · ')).slice(0,6).join('\n')+(c.sites.length>6?`\n+ ${c.sites.length-6} more sites`:''), amount: c.amount ? String(c.amount) : ''}];
     A.openInvoice(c.brandId, {company: c.brandId ? (Store.get('brand',c.brandId)?.company || c.name) : c.name, brandName:c.name, items, amount:String(c.amount||'')}); });
   // select several available sites and book them together
   const selbar = () => { const el = $('#oselbar',m); const ids = [...f.sel].filter(id=>Store.get('ooh',id));
