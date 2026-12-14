@@ -181,8 +181,18 @@ async function svgToCanvas(markup, scale=2, H=1284){
   URL.revokeObjectURL(url); return c;
 }
 
+// Logos saved as web addresses are turned into embedded images, so they show in downloaded files
+const logoCache = {};
+async function inlineLogos(brands, showLogos){
+  if(!showLogos) return brands;
+  return Promise.all(brands.map(async b=>{
+    if(!b.logo || b.logo.startsWith('data:')) return b;
+    try{ logoCache[b.logo] ||= await UI.urlToDataURL(b.logo); return {...b, logo: logoCache[b.logo]}; }catch(e){ return b; }
+  }));
+}
 // One hall as an editable vector file (SVG: opens in Adobe Illustrator, Inkscape, browsers)
 async function exportSVG(h, brands, {showLogos=false, highlight=[]}={}){
+  brands = await inlineLogos(brands, showLogos);
   const [, H] = SZ(h);
   const base = await (await fetch(IMG[h])).text();
   const inner = base.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
@@ -194,6 +204,7 @@ async function exportSVG(h, brands, {showLogos=false, highlight=[]}={}){
 
 // One hall as a high-resolution JPG image
 async function exportJPG(h, brands, {showLogos=false, highlight=[]}={}){
+  brands = await inlineLogos(brands, showLogos);
   const H = SZ(h)[1];
   const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
   return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.93));
@@ -201,6 +212,7 @@ async function exportJPG(h, brands, {showLogos=false, highlight=[]}={}){
 
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
 async function exportPDF(halls, brands, {showLogos=false, withList=true, highlight=[]}={}){
+  brands = await inlineLogos(brands, showLogos);
   const { jsPDF } = window.jspdf; const pdf = new jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const pw=297, ph=210; let first = true;
   for(const h of halls){
