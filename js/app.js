@@ -123,7 +123,7 @@ function go(r){
   render();
 }
 function render(){
-  HallMap.applyBoothNums(S().boothNums);
+  HallMap.applyBoothNums(S().boothNums, S().hallLayout);
   const m = $('#main'); if(!m) return;
   const keepScroll = window.scrollY;
   (VIEWS[route] || window.EXTRA_VIEWS?.[route])(m);
@@ -366,6 +366,7 @@ function viewFloor(m){
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
+    ${can('brand')?`<button class="btn sm" id="ledit" title="Move, resize, split or merge booth blocks">Edit layout</button>`:''}
     ${can('brand')?`<label class="chk" title="Click a booth to change its number"><input type="checkbox" id="ednum" ${state.editNums?'checked':''}>Edit booth numbers</label>`:''}
     <select id="hlpick" style="width:auto;min-height:32px;padding:4px 8px" title="Frame a brand in red, then download and send"><option value="">Highlight a brand…</option>${list.filter(b=>!state.hl.has(b.id) && parseBooths(b.booths).length).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>
     ${hlHere.map(b=>`<span class="hlchip">${esc(b.name)}<button data-unhl="${esc(b.id)}" aria-label="Remove highlight">×</button></span>`).join('')}
@@ -383,6 +384,7 @@ function viewFloor(m){
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
+  $('#ledit',m) && ($('#ledit',m).onclick = ()=> window.openLayoutEditor(h));
   $('#ednum',m) && ($('#ednum',m).onchange = e => { state.editNums = e.target.checked; state.sel.clear(); render(); });
   $('#hlpick',m).onchange = e => { if(e.target.value){ state.hl.add(e.target.value); render(); } };
   $$('[data-unhl]',m).forEach(x=> x.onclick = ()=>{ state.hl.delete(x.dataset.unhl); render(); });

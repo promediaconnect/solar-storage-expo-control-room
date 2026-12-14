@@ -14,11 +14,13 @@ const W = 1600;
 const ORIG = JSON.parse(JSON.stringify(window.HALL_BLOCKS));
 const GEO = {}, TO_ORIG = {};
 let numsKey = null;
-function applyBoothNums(map){
-  map = map || {}; const key = JSON.stringify(map); if(key===numsKey) return false; numsKey = key;
+// A hall's layout (block positions, sizes and booth grids) can be redrawn in the layout editor;
+// the edited layout is kept in settings.hallLayout[hall] and replaces the original for that hall.
+function applyBoothNums(map, layouts){
+  map = map || {}; layouts = layouts || {}; const key = JSON.stringify([map, layouts]); if(key===numsKey) return false; numsKey = key;
   for(const h of HALLS){
     const o = map[h] || {}; GEO[h] = {}; TO_ORIG[h] = {};
-    (window.HALL_BLOCKS[h] = JSON.parse(JSON.stringify(ORIG[h]||[]))).forEach((bl, bi)=>{
+    (window.HALL_BLOCKS[h] = JSON.parse(JSON.stringify((layouts[h] && layouts[h].length ? layouts[h] : ORIG[h])||[]))).forEach((bl, bi)=>{
       const [x,y,w,hh,grid,kind] = bl;
       bl[4] = grid.map(row=> row.map(n=> o[String(n).toUpperCase()] ?? n));
       bl[4].forEach((row, ri)=>{ const cw = w/row.length, ch = hh/bl[4].length;
@@ -223,5 +225,5 @@ async function exportPDF(halls, brands, {showLogos=false, withList=true, highlig
   return pdf.output('blob');
 }
 
-window.HallMap = {HALLS, GEO, TO_ORIG, applyBoothNums, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, exportSVG, bgData, svgToCanvas};
+window.HallMap = {HALLS, GEO, TO_ORIG, applyBoothNums, original: h => JSON.parse(JSON.stringify(ORIG[h]||[])), IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, exportSVG, bgData, svgToCanvas};
 })();
