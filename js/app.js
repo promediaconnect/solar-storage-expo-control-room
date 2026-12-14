@@ -7,20 +7,23 @@ const app = document.getElementById('app');
 
 // ---------------- permissions ----------------
 const NAV = [
-  {id:'dashboard', label:'Dashboard', ic:'dash', roles:['admin','expo','forms','design','social']},
+  {id:'dashboard', label:'Dashboard', ic:'dash', roles:['admin','expo','forms','social']},
   {id:'floor', label:'Floor Plans', ic:'map', roles:['admin','expo','forms','design','social']},
   {id:'exhibitors', label:'Exhibitors & Booths', ic:'list', roles:['admin','expo','forms','design','social']},
-  {id:'sponsors', label:'Sponsors', ic:'star', roles:['admin','expo','forms']},
-  {id:'onboarding', label:'Onboarding & Reveals', ic:'check', roles:['admin','expo','social']},
+  {id:'sponsors', label:'Sponsors', ic:'star', roles:['admin','expo','forms','design']},
+  {id:'onboarding', label:'Onboarding & Reveals', ic:'check', roles:['admin','expo','social','design']},
   {id:'branding', label:'Branding & Videos', ic:'brush', roles:['admin','expo','design','social']},
-  {id:'social', label:'Social Calendar', ic:'cal', roles:['admin','social','design']},
+  {id:'social', label:'Social Calendar', ic:'cal', roles:['admin','social']},
   {id:'documents', label:'Documents', ic:'doc', roles:['admin','forms','expo']},
   {id:'library', label:'Document Library', ic:'list', roles:['admin','forms','expo']},
   {id:'team', label:'Team & Roles', ic:'users', roles:['admin']},
   {id:'settings', label:'Settings', ic:'gear', roles:['admin']}
 ];
-const EDIT = { brand:['admin','expo','forms'], pipe:['admin','expo','social'], design:['admin','design','expo'], video:['admin','design','social'], post:['admin','social','design'], docs:['admin','forms','expo'] };
+const EDIT = { brand:['admin','expo','forms','design'], pipe:['admin','expo','social','design'], design:['admin','design','expo'], video:['admin','design','social'], post:['admin','social','design'], docs:['admin','forms','expo'] };
 const can = k => EDIT[k]?.includes(Store.me?.role);
+// Money (amounts, received, balances, invoices, documents) is hidden from these roles
+const NO_FINANCE = ['design'];
+const fin = () => !NO_FINANCE.includes(Store.me?.role);
 
 const PIPE = [['whatsapp','WhatsApp group'],['exhibitorPost','Exhibitor / logo post'],['finalReveal','Final reveal post'],['brandVideo','Brand video (joining)']];
 const DESIGN = [['brief','Logo / artwork received'],['designed','Design made'],['approved','Approved by brand'],['printed','Printed'],['installed','Installed at expo']];
@@ -308,17 +311,17 @@ function brandModal(b, prefill){
       <label class="f">Country<input name="country" value="${esc(b.country)}"></label>
     </div>
     <label class="f">Address<input name="address" value="${esc(b.address)}"></label>
-    <div class="sec-t">Payment</div>
+    ${fin()?`<div class="sec-t">Payment</div>
     <div class="grid4">
       <label class="f">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label>
       <label class="f">Total amount<input name="amount" value="${esc(b.amount)}" inputmode="decimal"></label>
       <label class="f">Received<input name="received" value="${esc(b.received)}" inputmode="decimal"></label>
       <label class="f">Balance<input id="bal" disabled></label>
-    </div>
+    </div>`:''}
     <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
-    ${isNew?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
+    ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
-    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
+    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!['admin','expo','forms','social'].includes(Store.me?.role)?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
     onMount(el, close){
       const f = n => el.querySelector(`[name="${n}"]`);
       if(ro) $$('input,select,textarea,label.btn,#lrm', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
@@ -329,9 +332,9 @@ function brandModal(b, prefill){
         if(n && tmp.hall!=='Other') h += c.onMap ? ` · <span style="color:var(--green)">all on Hall ${esc(tmp.hall)} plan ✓</span>` : ` · <span style="color:#6b21a8">${c.off.length} not on the Hall ${esc(tmp.hall)} plan (${esc(c.off.slice(0,8).join(', '))}) — listed but not drawn</span>`;
         if(c.clash.length) h += `<br><span style="color:var(--red)">Already taken: ${esc(c.clash.slice(0,6).join('; '))}</span>`;
         $('#bchk',el).innerHTML = h;
-        $('#bal',el).value = (f('currency').value)+' '+Math.round(num(f('amount').value)-num(f('received').value)).toLocaleString();
+        if($('#bal',el)) $('#bal',el).value = (f('currency').value)+' '+Math.round(num(f('amount').value)-num(f('received').value)).toLocaleString();
       };
-      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n).addEventListener('input', upd)); upd();
+      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); upd();
       $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; });
       $('#lrm',el) && ($('#lrm',el).onclick = ()=>{ b.logo=''; $('#lp',el).innerHTML='<span class="small muted">No logo</span>'; });
       el.querySelector('[data-x2]')?.addEventListener('click', close);
@@ -435,16 +438,16 @@ function viewExhibitors(m){
     ${sel('fs',[['any','Any sponsor'],...SPONSORS.map(s=>[s,s]),['None','Not a sponsor']],f.sponsor,'Sponsorship: all')}
     ${sel('fst',STATUSES.map(s=>[s,s]),f.status,'All statuses')}
     ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
-    <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM · ${money(sumA.reduce((s,b)=>s+num(b.amount),0))}</span>
+    <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${th('amount','Amount','num')}${th('received','Received','num')}${th('balance','Balance','num')}${th('pipe','Onboarding')}<th class="num">Files</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th class="num">Files</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="muted">—</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
     <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
-    <td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>
-    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td><td class="num">${itemsFor(b.id).length||''}</td></tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
+    ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td class="num">${itemsFor(b.id).length||''}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
   </tbody></table></div>`;
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
@@ -454,7 +457,7 @@ function viewExhibitors(m){
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> brandModal());
   const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:b.status, Type:b.kind,
-    'Contact person':b.contact, Designation:b.designation, Phone:b.phone, Email:b.email, NTN:b.ntn, Address:b.address, Currency:b.currency, Amount:num(b.amount)||'', Received:num(b.received)||'', Balance:b.amount?num(b.amount)-num(b.received):'',
+    'Contact person':b.contact, Designation:b.designation, Phone:b.phone, Email:b.email, NTN:b.ntn, Address:b.address, ...(fin()?{Currency:b.currency, Amount:num(b.amount)||'', Received:num(b.received)||'', Balance:b.amount?num(b.amount)-num(b.received):''}:{}),
     ...Object.fromEntries(PIPE.map(([k,l])=>[l, b.pipe?.[k]?.done?'Done':''])), 'Design made':b.design?.designed?.done?'Done':'', 'Video edited':b.video?.edited?.done?'Done':'', 'On plan':HallMap.boothCheck(b,brands()).onMap?'Yes':'No', Notes:b.notes}));
   $('#xls',m).onclick = async ()=>{ const ws = XLSX.utils.json_to_sheet(rows()); ws['!cols']=[{wch:26},{wch:26},{wch:6},{wch:18}]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Exhibitors');
     const out = XLSX.write(wb, {bookType:'xlsx', type:'array'}); await UI.saveFile(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), 'Solar-Storage-2027-Exhibitors.xlsx'); };
@@ -465,9 +468,9 @@ function viewExhibitors(m){
 function viewSponsors(m){
   const all = brands(), st = S();
   m.innerHTML = topbar('Sponsors') + SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t);
-    return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
-    ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th><th class="num">Amount</th><th class="num">Balance</th><th>Design</th><th>Video</th></tr></thead><tbody>
-    ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td><td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td><td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
+    return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${fin()&&st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
+    ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th>${fin()?'<th class="num">Amount</th><th class="num">Balance</th>':''}<th>Design</th><th>Video</th></tr></thead><tbody>
+    ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td>`:''}<td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">No '+t+' sponsor yet. Open a brand and set its sponsorship.</div>'}</div>`; }).join('');
   wireTop(m);
   $$('tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));

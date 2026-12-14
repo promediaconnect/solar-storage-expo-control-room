@@ -9,7 +9,7 @@ const ROLES = {
   admin:  {label:'Admin', desc:'Everything, users & settings'},
   expo:   {label:'Expo / Floor plan', desc:'Exhibitors, booths, maps, sponsors'},
   forms:  {label:'Forms & Accounts', desc:'Invoices, contracts, booking forms, letters'},
-  design: {label:'Design & Video', desc:'Expo branding designs, brand videos'},
+  design: {label:'Design & Video', desc:'Floor plans, exhibitors (add brands & logos), sponsors, onboarding & reveals, branding & videos — no amounts or documents'},
   social: {label:'Social Media', desc:'Social calendar, reveal posts, links & captions'},
   pending:{label:'Waiting for approval', desc:'No access until an admin assigns a role'}
 };
