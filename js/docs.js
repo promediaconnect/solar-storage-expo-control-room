@@ -164,7 +164,7 @@ function confirmation(d, S){
     <p style="margin:46px 0 0">Please find below the proposed package:</p>
     <p style="margin:22px 0 0">Total Investment Amount: ${esc(d.currency)} ${n0(d.amount)}<span style="color:#e00">/-</span></p>
     <div style="margin-top:22px;line-height:1.3;${red}">Includes:<br>Raw Space: ${esc(d.sqm)} SQM<br>Hall: ${esc(d.hall)}<br>Stall no: ${esc(d.booths)}${d.sponsor && d.sponsor!=='None'?'<br>Sponsorship: '+esc(d.sponsor)+' Sponsor':''}</div>
-    ${num(d.received)>0?`<p style="margin:22px 0 0;font-weight:700">Advance payment of ${n0(d.received)}/- has been received.</p>`:''}
+    ${num(d.received)>0?`<p style="margin:22px 0 0;font-weight:700">Advance payment of ${n0(d.received)}/- has been received.</p><p style="margin:8px 0 0;font-weight:700">Balance Payment: ${n0(Math.max(0, num(d.amount)-num(d.received)))}/-</p>`:''}
     <p style="margin:22px 0 0;line-height:1.25">Thank you for your kindness and support.<br><span style="font-family:Arial,sans-serif;font-size:17px">Best Regards,</span></p>
     ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:52px;margin:6px 0 -8px 220px">`:'<div style="height:44px"></div>'}
     <div style="font-family:Arial,sans-serif;font-weight:700;font-size:17px;line-height:1.3;margin-top:8px">${esc(S.pmName)} (${esc(S.pmTitle)})<br>${esc(S.pmPhone)}</div>
