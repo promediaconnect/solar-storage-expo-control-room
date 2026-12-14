@@ -9,14 +9,25 @@ const SZ = h => (window.HALL_SIZE&&window.HALL_SIZE[h]) || [1600,1284];
 const W = 1600;
 
 // booth -> {x,y,w,h,block,kind}
-const GEO = {};
-for(const h of HALLS){
-  GEO[h] = {};
-  (window.HALL_BLOCKS[h]||[]).forEach(([x,y,w,hh,grid,kind], bi)=>{
-    grid.forEach((row, ri)=>{ const cw = w/row.length, ch = hh/grid.length;
-      row.forEach((n, ci)=>{ GEO[h][String(n).toUpperCase()] = {x:x+ci*cw, y:y+ri*ch, w:cw, h:ch, block:bi, kind}; }); });
-  });
+// Booth numbers can be renamed from the floor plan; renames are kept in settings.boothNums
+// as {hall: {originalNo: newNo}} and applied on top of the original numbering below.
+const ORIG = JSON.parse(JSON.stringify(window.HALL_BLOCKS));
+const GEO = {}, TO_ORIG = {};
+let numsKey = null;
+function applyBoothNums(map){
+  map = map || {}; const key = JSON.stringify(map); if(key===numsKey) return false; numsKey = key;
+  for(const h of HALLS){
+    const o = map[h] || {}; GEO[h] = {}; TO_ORIG[h] = {};
+    (window.HALL_BLOCKS[h] = JSON.parse(JSON.stringify(ORIG[h]||[]))).forEach((bl, bi)=>{
+      const [x,y,w,hh,grid,kind] = bl;
+      bl[4] = grid.map(row=> row.map(n=> o[String(n).toUpperCase()] ?? n));
+      bl[4].forEach((row, ri)=>{ const cw = w/row.length, ch = hh/bl[4].length;
+        row.forEach((n, ci)=>{ const cur = String(n).toUpperCase(); GEO[h][cur] = {x:x+ci*cw, y:y+ri*ch, w:cw, h:ch, block:bi, kind}; TO_ORIG[h][cur] = String(grid[ri][ci]).toUpperCase(); }); });
+    });
+  }
+  return true;
 }
+applyBoothNums({});
 const boothsOnPlan = h => Object.keys(GEO[h]||{});
 const totalPlanBooths = () => HALLS.reduce((s,h)=>s+boothsOnPlan(h).length, 0);
 
@@ -212,5 +223,5 @@ async function exportPDF(halls, brands, {showLogos=false, withList=true, highlig
   return pdf.output('blob');
 }
 
-window.HallMap = {HALLS, GEO, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, exportSVG, bgData, svgToCanvas};
+window.HallMap = {HALLS, GEO, TO_ORIG, applyBoothNums, IMG, SZ, TIER, tierOf, boothsOnPlan, totalPlanBooths, occupancy, boothCheck, svg, exportPDF, exportJPG, exportSVG, bgData, svgToCanvas};
 })();

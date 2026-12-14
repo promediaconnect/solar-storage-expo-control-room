@@ -34,7 +34,7 @@ const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','Wha
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
 
-let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), editNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
 
 const brands = () => Store.all('brand');
 const S = () => Store.settings();
@@ -123,6 +123,7 @@ function go(r){
   render();
 }
 function render(){
+  HallMap.applyBoothNums(S().boothNums);
   const m = $('#main'); if(!m) return;
   const keepScroll = window.scrollY;
   (VIEWS[route] || window.EXTRA_VIEWS?.[route])(m);
@@ -365,10 +366,11 @@ function viewFloor(m){
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
+    ${can('brand')?`<label class="chk" title="Click a booth to change its number"><input type="checkbox" id="ednum" ${state.editNums?'checked':''}>Edit booth numbers</label>`:''}
     <select id="hlpick" style="width:auto;min-height:32px;padding:4px 8px" title="Frame a brand in red, then download and send"><option value="">Highlight a brand…</option>${list.filter(b=>!state.hl.has(b.id) && parseBooths(b.booths).length).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>
     ${hlHere.map(b=>`<span class="hlchip">${esc(b.name)}<button data-unhl="${esc(b.id)}" aria-label="Remove highlight">×</button></span>`).join('')}
     ${hlHere.length?`<button class="btn sm" id="hljpg">${icon('dl')}Download highlighted JPG</button><button class="btn sm" id="hlclr">Clear</button>`:''}
-    <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
+    <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${state.editNums?'<b>Editing numbers:</b> click any booth to change its number.':can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
   <div class="map-side"><div>
     <div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl})}</div>
     <div class="legend"><span><i style="background:#c4dea4"></i>Under mezzanine stall</span><span><i style="background:#f7e76e"></i>3×3 meter stall</span><span><i style="background:#fff"></i>Free booth (when highlighted)</span><span><i style="background:#ffb27a"></i>Selected</span><span><i style="background:#ff9b8a"></i>Double-booked</span><span>Sponsor tags (TITLE, PLATINUM, DIAMOND, GOLD) are added under the brand automatically.</span></div>
@@ -381,6 +383,7 @@ function viewFloor(m){
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
+  $('#ednum',m) && ($('#ednum',m).onchange = e => { state.editNums = e.target.checked; state.sel.clear(); render(); });
   $('#hlpick',m).onchange = e => { if(e.target.value){ state.hl.add(e.target.value); render(); } };
   $$('[data-unhl]',m).forEach(x=> x.onclick = ()=>{ state.hl.delete(x.dataset.unhl); render(); });
   $('#hlclr',m) && ($('#hlclr',m).onclick = ()=>{ state.hl.clear(); render(); });
@@ -389,6 +392,7 @@ function viewFloor(m){
   $$('.mini-list .it', m).forEach(it=> it.onclick = ()=> brandModal(Store.get('brand', it.dataset.id)));
   $('#mapw',m).addEventListener('click', e=>{
     const g = e.target.closest('.cell'); if(!g) return; const n = g.dataset.b;
+    if(state.editNums && can('brand')){ boothNumModal(h, n); return; }
     const o = occ[n]; if(o){ brandModal(o[0]); return; }
     if(!can('brand')) return;
     state.sel.has(n) ? state.sel.delete(n) : state.sel.add(n);
@@ -414,6 +418,33 @@ function viewFloor(m){
   $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
     try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
+}
+// Change one booth's number on the plan; brands that use the old number move to the new one
+function boothNumModal(h, cur){
+  const orig = HallMap.TO_ORIG[h][cur] || cur, map = structuredClone(S().boothNums || {}), hm = map[h] ||= {};
+  const users = brands().filter(b=>b.hall===h && parseBooths(b.booths).includes(cur));
+  modal({title:`Hall ${h} · booth ${cur}`, narrow:true, body:`
+    <label class="f">New booth number<input id="nn" value="${esc(cur)}" maxlength="8" autocomplete="off"></label>
+    <p class="small muted" style="margin:6px 0 0">${orig!==cur?`Original number on the plan: <b>${esc(orig)}</b>. `:''}${users.length?`Booked by <b>${esc(users.map(b=>b.name).join(', '))}</b> — their booth list updates too.`:'This booth is free.'}</p>
+    <p class="small" id="nerr" style="color:var(--red);margin:6px 0 0"></p>`,
+    foot:`${orig!==cur?'<button class="btn left" id="nrs">Back to original</button>':''}<button class="btn" data-x>Cancel</button><button class="btn pri" id="nok">Save number</button>`,
+    onMount(el, close){
+      const inp = $('#nn',el); inp.focus(); inp.select();
+      el.querySelector('[data-x]').onclick = close;
+      const apply = async (val) => {
+        val = String(val||'').trim().toUpperCase().replace(/\s+/g,'');
+        if(!val){ $('#nerr',el).textContent = 'Enter a booth number.'; return; }
+        if(!/^[0-9A-Z]+$/.test(val)){ $('#nerr',el).textContent = 'Use only numbers and letters (e.g. 151 or 23A).'; return; }
+        if(val!==cur && HallMap.GEO[h][val]){ $('#nerr',el).textContent = `Booth ${val} already exists in Hall ${h}.`; return; }
+        if(val===orig) delete hm[orig]; else hm[orig] = val;
+        if(!Object.keys(hm).length) delete map[h];
+        for(const b of users){ b.booths = compactBooths(parseBooths(b.booths).map(x=> x===cur ? val : x)); await Store.save('brand', b, true); }
+        await Store.saveSettings({boothNums: map}); close(); toast(`Booth ${cur} is now ${val}`); render();
+      };
+      $('#nok',el).onclick = ()=> apply(inp.value);
+      inp.addEventListener('keydown', e=>{ if(e.key==='Enter') apply(inp.value); });
+      $('#nrs',el) && ($('#nrs',el).onclick = ()=> apply(orig));
+    }});
 }
 const planName = (h, ids, ext) => { const names = ids.map(id=>Store.get('brand',id)?.name).filter(Boolean).map(n=>n.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,''));
   return `Solar-Storage-2027-Hall-${h}${names.length?'-'+names.join('-'):''}.${ext}`; };
