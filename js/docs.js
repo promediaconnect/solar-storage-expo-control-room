@@ -49,7 +49,7 @@ function defaults(type, brand, S){
   if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
     return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true, dueMode:'due', dueLabel:'Total due'}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
-  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`};
+  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`, payMode: num(b.received)>0 ? 'advance' : 'none', payLine1: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l1, payLine2: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l2};
   if(type==='contract'){ const tier = b.sponsor && b.sponsor!=='None' ? b.sponsor : '';
     return {...base, layout:'sponsor', number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||'',
       city: (b.address||'Lahore').split(',').pop().trim() || 'Lahore', invTitle:'INVITATION TO PARTICIPATE AT SOLAR AND STORAGE PAKISTAN EXPO 2027',
@@ -65,7 +65,7 @@ const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
   invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['dueMode','Last line (big amount)','duemode'],['dueLabel','Last line text (editable)'],['dueAmount','Last line amount — only for “Custom text” (empty = total due)'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
-  confirmation:[['title','Heading'],['salutation','Dear …']],
+  confirmation:[['title','Heading'],['salutation','Dear …'],['payMode','Payment status','paymode'],['payLine1','Payment line 1 (editable)'],['payLine2','Payment line 2 (editable, leave empty to hide)']],
   contract:[['layout','Contract format','ctlayout'],['city','City (under the company name)'],['invTitle','Heading'],['intro','Opening text (edit freely)','area'],['category','Sponsorship category'],['amountLabel','Amount label'],['includes','Includes — one per line','area'],['letterTerms','Terms & conditions — one per line, “Label: text” makes the label bold','area'],['closing','Closing line'],['regards','Sign-off'],['signer','Signed by'],['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
 };
 
@@ -74,6 +74,20 @@ const PAGE = PG(794,1123);
 
 // ------------------------------ INVOICE ------------------------------
 const DUE_MODES = {due:{label:'Total due', name:'Total due'}, received:{label:'Amount Received', name:'Amount Received'}, custom:{label:'', name:'Custom text…'}};
+// Confirmation letter payment lines. {received} {balance} {amount} are filled in automatically.
+const PAY_MODES = {
+  advance:{name:'Advance received', l1:'Advance payment of {received}/- has been received.', l2:'Balance Payment: {balance}/-'},
+  full:   {name:'Full payment received', l1:'Full payment of {amount}/- has been received.', l2:'Balance Payment: Nil'},
+  none:   {name:'No payment yet', l1:'Payment of {amount}/- is due as per the payment terms.', l2:''},
+  hide:   {name:'Don’t show payment lines', l1:'', l2:''},
+  custom: {name:'Custom text…', l1:'', l2:''}
+};
+function payLines(d){
+  const mode = d.payMode || (num(d.received)>0 ? 'advance' : 'hide');
+  const fill = t => String(t||'').replace(/\{received\}/g, n0(d.received)).replace(/\{balance\}/g, n0(Math.max(0, num(d.amount)-num(d.received)))).replace(/\{amount\}/g, n0(d.amount));
+  const l1 = d.payLine1 ?? PAY_MODES[mode]?.l1, l2 = d.payLine2 ?? PAY_MODES[mode]?.l2;
+  return [fill(l1), fill(l2)].map(t=>t.trim());
+}
 function invoice(d, S){
   const tier = d.showSponsor && d.sponsor && d.sponsor!=='None' ? ` <span style="color:#8bab2f;font-weight:700;font-size:21px">( ${esc(d.sponsor)} Sponsor )</span>` : '';
   const items = d.items||[], compact = items.every(it=>!String(it.desc||'').trim());
@@ -169,7 +183,7 @@ function confirmation(d, S){
     <p style="margin:46px 0 0">Please find below the proposed package:</p>
     <p style="margin:22px 0 0">Total Investment Amount: ${esc(d.currency)} ${n0(d.amount)}<span style="color:#e00">/-</span></p>
     <div style="margin-top:22px;line-height:1.3;${red}">Includes:<br>Raw Space: ${esc(d.sqm)} SQM<br>Hall: ${esc(d.hall)}<br>Stall no: ${esc(d.booths)}${d.sponsor && d.sponsor!=='None'?'<br>Sponsorship: '+esc(d.sponsor)+' Sponsor':''}</div>
-    ${num(d.received)>0?`<p style="margin:22px 0 0;font-weight:700">Advance payment of ${n0(d.received)}/- has been received.</p><p style="margin:8px 0 0;font-weight:700">Balance Payment: ${n0(Math.max(0, num(d.amount)-num(d.received)))}/-</p>`:''}
+    ${(()=>{ const [p1, p2] = payLines(d); return (p1?`<p style="margin:22px 0 0;font-weight:700">${esc(p1)}</p>`:'') + (p2?`<p style="margin:${p1?8:22}px 0 0;font-weight:700">${esc(p2)}</p>`:''); })()}
     <p style="margin:22px 0 0;line-height:1.25">Thank you for your kindness and support.<br><span style="font-family:Arial,sans-serif;font-size:17px">Best Regards,</span></p>
     ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:52px;margin:6px 0 -8px 220px">`:'<div style="height:44px"></div>'}
     <div style="font-family:Arial,sans-serif;font-weight:700;font-size:17px;line-height:1.3;margin-top:8px">${esc(S.pmName)} (${esc(S.pmTitle)})<br>${esc(S.pmPhone)}</div>
@@ -260,5 +274,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {DUE_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes};
+window.Docs = {DUE_MODES, PAY_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes};
 })();
