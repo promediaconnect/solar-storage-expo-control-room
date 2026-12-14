@@ -363,7 +363,7 @@ function viewFloor(m){
   const hlHere = list.filter(b=>state.hl.has(b.id)), hl = hlHere.map(b=>b.id);
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
   m.innerHTML = topbar('Floor Plans', `<button class="btn" id="svg1" title="Vector file — opens in Adobe Illustrator">${icon('dl')}Hall ${h} vector (SVG)</button><button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
-  <div class="map-tools"><button class="btn sm" id="fullmap" title="Show the plan full screen">⛶ Full screen</button><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
+  <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
     ${can('brand')?`<button class="btn sm" id="ledit" title="Move, resize, split or merge booth blocks">Edit layout</button>`:''}
@@ -384,7 +384,6 @@ function viewFloor(m){
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
-  $('#fullmap',m).onclick = ()=> fullMap(h, hl);
   $('#fullmap2',m).onclick = ()=> fullMap(h, hl);
   $('#ledit',m) && ($('#ledit',m).onclick = ()=> window.openLayoutEditor(h));
   $('#ednum',m) && ($('#ednum',m).onchange = e => { state.editNums = e.target.checked; state.sel.clear(); render(); });
