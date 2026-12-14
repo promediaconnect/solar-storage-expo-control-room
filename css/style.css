@@ -233,3 +233,6 @@ table.t td.c,table.t th.c{text-align:center}
 .map-box{position:relative}
 .map-fs{position:absolute;right:14px;bottom:14px;width:40px;height:40px;border-radius:10px;border:0;background:#fffffff0;color:#1f6b34;box-shadow:0 2px 10px #0003;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
 .map-fs:hover{background:#fff;color:#0f3d1e;transform:scale(1.06)}
+.map-ed{position:absolute;right:14px;top:14px;height:40px;min-width:40px;padding:0 11px;opacity:.85;transition:opacity .15s;border-radius:10px;border:0;background:#fffffff0;color:#1f6b34;font-weight:600;font-size:13px;box-shadow:0 2px 10px #0003;display:flex;align-items:center;gap:6px;cursor:pointer;z-index:2}
+.map-ed:hover{background:#fff;color:#0f3d1e}
+.map-ed span{display:none}.map-ed:hover{opacity:1}.map-ed:hover span{display:inline}
