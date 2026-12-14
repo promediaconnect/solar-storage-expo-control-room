@@ -221,3 +221,11 @@ table.t td.c,table.t th.c{text-align:center}
 .led-xy{grid-template-columns:repeat(4,1fr);gap:6px}
 .led-xy input{padding:6px}
 .led-warn{background:#fde8e8;color:#9b1219;border:1px solid #f3b3b3;border-radius:8px;padding:8px 10px;font-size:13px}
+
+/* full-screen floor plan */
+.fmap{position:fixed;inset:0;z-index:300;background:#1c2a1f;display:flex;flex-direction:column}
+.fmap-bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff}
+.fmap-view{flex:1;overflow:hidden;position:relative;touch-action:none;cursor:grab;display:flex;align-items:center;justify-content:center}
+.fmap-view:active{cursor:grabbing}
+.fmap-in{transform-origin:0 0;position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.fmap-in svg{display:block;box-shadow:0 10px 40px #0006}

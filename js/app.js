@@ -363,7 +363,7 @@ function viewFloor(m){
   const hlHere = list.filter(b=>state.hl.has(b.id)), hl = hlHere.map(b=>b.id);
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
   m.innerHTML = topbar('Floor Plans', `<button class="btn" id="svg1" title="Vector file — opens in Adobe Illustrator">${icon('dl')}Hall ${h} vector (SVG)</button><button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
-  <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
+  <div class="map-tools"><button class="btn sm" id="fullmap" title="Show the plan full screen">⛶ Full screen</button><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
     ${can('brand')?`<button class="btn sm" id="ledit" title="Move, resize, split or merge booth blocks">Edit layout</button>`:''}
@@ -384,6 +384,7 @@ function viewFloor(m){
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
+  $('#fullmap',m).onclick = ()=> fullMap(h, hl);
   $('#ledit',m) && ($('#ledit',m).onclick = ()=> window.openLayoutEditor(h));
   $('#ednum',m) && ($('#ednum',m).onchange = e => { state.editNums = e.target.checked; state.sel.clear(); render(); });
   $('#hlpick',m).onchange = e => { if(e.target.value){ state.hl.add(e.target.value); render(); } };
@@ -420,6 +421,44 @@ function viewFloor(m){
   $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
     try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
+}
+// Full-screen floor plan with zoom and pan (wheel / pinch / buttons, drag to move)
+function fullMap(h, hl){
+  const ov = document.createElement('div'); ov.className = 'fmap';
+  let hall = h, k = 1, x = 0, y = 0;
+  ov.innerHTML = `<div class="fmap-bar"><div class="seg">${HallMap.HALLS.map(n=>`<button data-fh="${n}">Hall ${n}</button>`).join('')}</div>
+    <span class="spacer"></span><button class="btn sm" data-z="-1">−</button><button class="btn sm" data-z="0">Fit</button><button class="btn sm" data-z="1">+</button><button class="btn sm" id="fclose">✕ Close</button></div>
+    <div class="fmap-view"><div class="fmap-in"></div></div>`;
+  document.body.appendChild(ov);
+  const view = ov.querySelector('.fmap-view'), inner = ov.querySelector('.fmap-in');
+  const apply = () => { inner.style.transform = `translate(${x}px,${y}px) scale(${k})`; };
+  const fit = () => { k = 1; x = 0; y = 0; apply(); };
+  const draw = () => { inner.innerHTML = HallMap.svg({hall, brands:brands(), showFree:state.showFree, showLogos:state.showLogos, highlight: hall===h ? hl : []});
+    const sv = inner.querySelector('svg'); sv.removeAttribute('width'); sv.removeAttribute('height');
+    const [, H] = HallMap.SZ(hall), vw = view.clientWidth - 24, vh = view.clientHeight - 24, sc = Math.min(vw/1600, vh/H);
+    sv.style.width = 1600*sc+'px'; sv.style.height = H*sc+'px';
+    ov.querySelectorAll('[data-fh]').forEach(b=> b.classList.toggle('on', b.dataset.fh===hall)); fit(); };
+  const zoomAt = (f, cx, cy) => { const r = view.getBoundingClientRect(); cx ??= r.width/2; cy ??= r.height/2;
+    const nk = Math.min(8, Math.max(1, k*f)); x = cx - (cx - x)*nk/k; y = cy - (cy - y)*nk/k; k = nk; if(k===1){ x=0; y=0; } apply(); };
+  ov.querySelectorAll('[data-fh]').forEach(b=> b.onclick = ()=>{ hall = b.dataset.fh; draw(); });
+  ov.querySelectorAll('[data-z]').forEach(b=> b.onclick = ()=> +b.dataset.z ? zoomAt(+b.dataset.z>0?1.4:1/1.4) : fit());
+  view.addEventListener('wheel', e=>{ e.preventDefault(); const r = view.getBoundingClientRect(); zoomAt(e.deltaY<0?1.15:1/1.15, e.clientX-r.left, e.clientY-r.top); }, {passive:false});
+  const pts = new Map(); let last = null, pinch = null;
+  view.addEventListener('pointerdown', e=>{ view.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); last = {x:e.clientX, y:e.clientY}; });
+  view.addEventListener('pointermove', e=>{ if(!pts.has(e.pointerId)) return; pts.set(e.pointerId, e);
+    if(pts.size===2){ const [a,b] = [...pts.values()], d = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), r = view.getBoundingClientRect();
+      if(pinch) zoomAt(d/pinch, (a.clientX+b.clientX)/2-r.left, (a.clientY+b.clientY)/2-r.top); pinch = d; return; }
+    if(last && k>1){ x += e.clientX-last.x; y += e.clientY-last.y; apply(); } last = {x:e.clientX, y:e.clientY}; });
+  const up = e=>{ pts.delete(e.pointerId); if(pts.size<2) pinch = null; if(!pts.size) last = null; };
+  view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  view.addEventListener('dblclick', e=>{ const r = view.getBoundingClientRect(); k>1 ? fit() : zoomAt(2.2, e.clientX-r.left, e.clientY-r.top); });
+  const close = ()=>{ document.removeEventListener('keydown', onKey); window.removeEventListener('resize', draw); if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); ov.remove(); };
+  const onKey = e=>{ if(e.key==='Escape') close(); if(e.key==='+'||e.key==='=') zoomAt(1.4); if(e.key==='-') zoomAt(1/1.4); };
+  document.addEventListener('keydown', onKey); window.addEventListener('resize', draw);
+  ov.querySelector('#fclose').onclick = close;
+  document.addEventListener('fullscreenchange', function f(){ if(!document.fullscreenElement && ov.isConnected){ document.removeEventListener('fullscreenchange', f); close(); } });
+  ov.requestFullscreen?.().catch(()=>{}).finally(()=> setTimeout(draw, 60));
+  draw();
 }
 // Change one booth's number on the plan; brands that use the old number move to the new one
 function boothNumModal(h, cur){
