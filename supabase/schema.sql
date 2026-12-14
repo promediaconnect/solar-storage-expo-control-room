@@ -76,7 +76,7 @@ create policy "team updates records" on public.records for update
   using (public.my_role() in ('admin','expo','forms','design','social'));
 drop policy if exists "team deletes records" on public.records;
 create policy "team deletes records" on public.records for delete
-  using (public.my_role() in ('admin','expo','forms','social'));
+  using (public.my_role() in ('admin','expo','forms','social') or (public.my_role() = 'design' and kind = 'brand'));
 
 -- 5) Live updates: everyone sees changes instantly
 do $$ begin

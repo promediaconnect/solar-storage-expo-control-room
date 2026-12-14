@@ -323,7 +323,7 @@ function brandModal(b, prefill){
     <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
     ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
-    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!['admin','expo','forms','social'].includes(Store.me?.role)?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
+    foot: ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!can('brand')?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`,
     onMount(el, close){
       const f = n => el.querySelector(`[name="${n}"]`);
       if(ro) $$('input,select,textarea,label.btn,#lrm', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
