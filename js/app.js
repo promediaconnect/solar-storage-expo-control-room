@@ -705,7 +705,7 @@ function viewDocuments(m){
   if(!state.docData) state.docData = Docs.defaults(t, Store.get('brand', state.docBrand), st);
   const d = state.docData;
   const field = ([k, lab, kind]) => {
-    if(kind==='bool') return `<label class="chk"><input type="checkbox" data-f="${k}" ${d[k]?'checked':''}>${lab}</label>`;
+    if(kind==='bool') return `<label class="chk"><input type="checkbox" data-f="${k}" ${(k==='showDue'||k==='showReceived') ? ((d[k] ?? true)?'checked':'') : (d[k]?'checked':'')}>${lab}</label>`;
     if(kind==='area') return `<label class="f">${lab}<textarea data-f="${k}" style="min-height:110px">${esc(d[k])}</textarea></label>`;
     if(kind==='date') return `<label class="f">${lab}<input type="date" data-f="${k}" value="${esc(d[k])}"></label>`;
     if(kind==='sponsor') return `<label class="f">${lab}<select data-f="${k}">${['None',...SPONSORS].map(s=>`<option ${d[k]===s?'selected':''}>${s}</option>`).join('')}</select></label>`;
