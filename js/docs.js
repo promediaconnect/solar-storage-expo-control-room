@@ -33,7 +33,12 @@ const TIER_INCLUDES = {
     'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft)', 'Placement of total 9 banners at railing mezzanine in hall 1, hall 2 and hall 3.',
     'Placement of banner at entrance of Hall 1 corridor coming from hall 2', 'Placement of 5 banners at fence wall inside expo center (10x5)',
     'Guest speaker at event conference (optional)', 'Guest of honor shield from chief guest', 'Complimentary social post in our official social pages.',
-    'Logo Placement on official website as Platinum'].join('\n')
+    'Logo Placement on official website as Platinum'].join('\n'),
+  Diamond: [STALL_LINE, 'Placement of logo on all event collaterals as a Diamond sponsor.', '30 second ad running in loop on SMD screen at Reception area.',
+    'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft).', 'Placement of total 6 banners at railing mezzanine hall 1, hall 2 and hall 3',
+    'Placement of banner at entrance of Hall 1 corridor coming from hall 2.', 'Placement of 4 banners at fence wall inside expo center (10x5).',
+    'Guest speaker at event conference (optional).', 'Guest of honor shield from chief guest.', 'Complimentary social post in our official social pages.',
+    'Logo Placement on official website as Diamond.'].join('\n')
 };
 const tierIncludesText = (tier, S) => (S?.tierIncludes?.[tier] || TIER_INCLUDES[tier] || GENERIC_INCLUDES);
 function defaultIncludes(tier, d, S){
