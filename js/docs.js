@@ -15,15 +15,28 @@ const TYPES = {
 // Confirmation letter formats
 const CONTRACT_LAYOUTS = {sponsor:'Sponsorship / participation letter (package & terms)', agreement:'Formal agreement (two signatures)'};
 const LETTER_TERMS = 'Payment Terms: 50 % advance, and 50% 2 months before the exhibitions\nTax: The mentioned price is exclusive of all applicable govt taxes.\nArt work: Company to provide art work for all branding for printing\nI do hope you will contact me for further considerations.';
-function defaultIncludes(tier, d){
+// What each sponsorship includes, printed in the contract (sponsor letter). Editable per tier in Settings.
+// {stalls} {sqm} {hall} {booths} {tier} are filled in from the exhibitor.
+const STALL_LINE = 'Allocation of Pavilion at most prime location comprising of {stalls} stalls ({sqm} SQM) in exhibition hall#{hall} bare single space Stall numbers are {booths} mentioned in floor plan';
+const GENERIC_INCLUDES = [STALL_LINE, 'Placement of logo on all event collaterals as a {tier} sponsor.', '30 second ad running in loop on SMD screen at Reception area.',
+  'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft)', 'Placement of 6 banners at railing mezzanine hall 2, 6 on hall 1 and 6 on hall 3',
+  'Placement of banner at entrance of Hall 1 corridor coming from hall 2', 'Placement of 10 banners at fence wall inside expo center (10x5)',
+  'Guest speaker at event conference (optional)', '8 complimentary invitations at event concert and gala dinner', 'Guest of honor shield from chief guest',
+  'Complimentary special ad on our event website', 'Mascot can walk with company gift items in all 3 halls.'].join('\n');
+const TIER_INCLUDES = {
+  Title: [STALL_LINE, 'KIOSK placement to display your products in reception area of size 12 x 8.', 'Placement of logo on all event collaterals as a Title sponsor.',
+    '30 second ad running in loop on SMD screen at Reception area.', 'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft)',
+    'Placement of total 9 banners at railing mezzanine in  hall 1, 2 and 3.', 'Placement of banner at entrance of Hall 1 corridor coming from hall 2',
+    'Placement of 10 banners at fence wall inside expo center (10x5).', 'Guest speaker at event conference (optional)', 'Guest of honor shield from chief guest.',
+    'Complimentary social post in our official social pages.', 'Logo Placement on official website as title.'].join('\n')
+};
+const tierIncludesText = (tier, S) => (S?.tierIncludes?.[tier] || TIER_INCLUDES[tier] || GENERIC_INCLUDES);
+function defaultIncludes(tier, d, S){
   const n = parseBooths(d.booths).length;
-  const stall = `Allocation of Pavilion at most prime location comprising of ${n||'__'} stalls (${d.sqm||'__'} SQM) in exhibition hall#${String(d.hall||'').replace(/^0/,'')||'__'} bare single space Stall numbers are ${d.booths||'__'} mentioned in floor plan`;
-  if(!tier) return stall;
-  return [stall, `Placement of logo on all event collaterals as a ${tier} sponsor.`, '30 second ad running in loop on SMD screen at Reception area.',
-    'Placement of banner at right side of corridor entrance to hall 2 (10X10 ft)', 'Placement of 6 banners at railing mezzanine hall 2, 6 on hall 1 and 6 on hall 3',
-    'Placement of banner at entrance of Hall 1 corridor coming from hall 2', 'Placement of 10 banners at fence wall inside expo center (10x5)',
-    'Guest speaker at event conference (optional)', '8 complimentary invitations at event concert and gala dinner', 'Guest of honor shield from chief guest',
-    'Complimentary special ad on our event website', 'Mascot can walk with company gift items in all 3 halls.'].join('\n');
+  const fill = t => t.replace(/\{stalls\}/g, n||'__').replace(/\{sqm\}/g, d.sqm||'__').replace(/\{hall\}/g, String(d.hall||'').replace(/^0/,'')||'__')
+    .replace(/\{booths\}/g, d.booths||'__').replace(/\{tier\}/g, tier||'');
+  if(!tier) return fill(STALL_LINE);
+  return fill(tierIncludesText(tier, S));
 }
 
 // The three invoice formats in use
@@ -56,7 +69,7 @@ function defaults(type, brand, S){
       category: tier ? tier+' Sponsorship' : 'Exhibitor Participation',
       intro: `We are pleased to invite you as our ${tier ? tier+' sponsor' : 'exhibitor'} to participate and exhibit your products at ${S.eventName} Exhibition, which is going to be held on ${S.eventDates.replace(/ · /g,'-')} at ${S.venue}.\nFollowing our discussion, please find below the proposed ${tier?'sponsorship ':''}package:`,
       amountLabel: tier ? 'Total Sponsorship Amount' : 'Total Amount',
-      includes: defaultIncludes(tier, base), letterTerms: S.letterTerms || LETTER_TERMS, closing:'Thank you.', regards:'Best Regards,', signer:`${S.pmName} (${S.pmTitle})` }; }
+      includes: defaultIncludes(tier, base, S), letterTerms: S.letterTerms || LETTER_TERMS, closing:'Thank you.', regards:'Best Regards,', signer:`${S.pmName} (${S.pmTitle})` }; }
   return base;
 }
 
@@ -274,5 +287,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {DUE_MODES, PAY_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes};
+window.Docs = {DUE_MODES, PAY_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes, tierIncludesText};
 })();

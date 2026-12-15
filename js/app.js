@@ -849,6 +849,7 @@ function viewSettings(m){
     <label class="f">Invoice terms<textarea data-s="invoiceTerms" style="min-height:140px">${esc(st.invoiceTerms)}</textarea></label>
     <label class="f">Booking form terms<textarea data-s="bookingTerms" style="min-height:140px">${esc(st.bookingTerms)}</textarea></label>
     <label class="f">Contract terms<textarea data-s="contractTerms" style="min-height:140px">${esc(st.contractTerms)}</textarea></label></div></div>
+  <div class="panel"><h2 style="margin-bottom:4px">What each sponsorship includes (contract)</h2><p class="small muted" style="margin:0 0 12px">One item per line. <b>{stalls}</b>, <b>{sqm}</b>, <b>{hall}</b>, <b>{booths}</b> and <b>{tier}</b> are filled in from the exhibitor. New contracts use this list; you can still edit each contract.</p><div class="grid2">${SPONSORS.map(t=>`<label class="f">${t} sponsor<textarea data-inc="${t}" style="min-height:200px">${esc(Docs.tierIncludesText(t, st))}</textarea></label>`).join('')}</div></div>
   <div class="panel"><h2 style="margin-bottom:12px">Sponsorship packages</h2><div class="grid4">${SPONSORS.map(t=>`<label class="f">${t}<input data-pk="${t}" value="${esc(st.packages?.[t]||'')}" placeholder="price / what's included"></label>`).join('')}</div></div>
   <div class="panel"><h2 style="margin-bottom:12px">Logo, signature & stamp</h2><div class="grid4">${imgSlot('logo','Event logo',ASSET('assets/logo.png'))}${imgSlot('signature','Signature ('+esc(st.signName)+')','')}${imgSlot('stamp','Company stamp','')}${imgSlot('pmSignature','PM signature (letter)','')}</div></div>
   <div class="panel"><h2 style="margin-bottom:6px">Backup</h2><p class="small muted" style="margin:0 0 10px">Download everything as one file, or restore it (also how you move demo data to the live server).</p>
@@ -856,6 +857,7 @@ function viewSettings(m){
   wireTop(m);
   const patch = {};
   $$('[data-s]',m).forEach(i=> i.addEventListener('input', ()=> patch[i.dataset.s] = i.type==='number' ? +i.value : i.value));
+  $$('[data-inc]',m).forEach(i=> i.addEventListener('input', ()=>{ patch.tierIncludes = {...(patch.tierIncludes||st.tierIncludes||{}), [i.dataset.inc]: i.value}; }));
   $$('[data-pk]',m).forEach(i=> i.addEventListener('input', ()=>{ patch.packages = {...(patch.packages||st.packages||{}), [i.dataset.pk]: i.value}; }));
   $$('[data-img]',m).forEach(i=> i.onchange = async e=>{ const f = e.target.files[0]; if(!f) return; await Store.saveSettings({...patch, [i.dataset.img]: await UI.readImage(f, i.dataset.img==='logo'?600:500)}); toast('Image saved'); });
   $$('[data-imgrm]',m).forEach(b=> b.onclick = async ()=>{ await Store.saveSettings({[b.dataset.imgrm]:''}); });
