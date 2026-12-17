@@ -258,6 +258,30 @@ function uploadModal(brandId, onDone){
     }});
 }
 // All documents + uploads, newest first. brandId optional.
+// When a document is saved, copy what it says back onto the exhibitor so the lists stay current.
+// Money: the latest booth/sponsorship document sets the total; "received" only ever goes up.
+const MONEY_DOCS = rec => rec.type!=='invoice' || (rec.data?.layout||'booth')!=='items';
+async function syncBrandFromDoc(rec){
+  const b = rec.brandId && Store.get('brand', rec.brandId); if(!b) return [];
+  const d = rec.data||{}, ch = [], set = (k, v, label) => { if(String(b[k]??'')!==String(v)){ b[k] = v; ch.push(label); } };
+  for(const [k, l] of [['company','company'],['contact','contact'],['designation','designation'],['phone','phone'],['email','email'],['ntn','NTN'],['address','address'],['country','country']])
+    if(String(d[k]||'').trim()) set(k, String(d[k]).trim(), l);
+  for(const k of ['hall','booths','sqm']) if(!String(b[k]||'').trim() && String(d[k]||'').trim()) set(k, String(d[k]).trim(), k);
+  if(d.sponsor && d.sponsor!=='None' && SPONSORS.includes(d.sponsor)) set('sponsor', d.sponsor, 'sponsorship');
+  if(MONEY_DOCS(rec) && num(d.amount)>0){ set('amount', String(num(d.amount)), 'amount'); if(d.currency) set('currency', d.currency, 'currency'); }
+  if(num(d.received) > num(b.received)) set('received', String(num(d.received)), 'received');
+  const rank = {'':0, Lead:0, Booked:1, Confirmed:2, Cancelled:-1};
+  const want = rec.type==='confirmation' || (num(b.received)>0) ? 'Confirmed' : 'Booked';
+  if((rank[b.status||'']??0) >= 0 && (rank[b.status||'']??0) < rank[want]) set('status', want, 'status '+want);
+  if(ch.length){ b.updatedAt = new Date().toISOString(); await Store.save('brand', b, true); }
+  return ch;
+}
+// Which documents an exhibitor has: invoice, contract, booking form, confirmation letter
+const DOC_CHIPS = [['invoice','Inv','Invoice'],['contract','Con','Contract'],['booking','Book','Booking form'],['confirmation','Conf','Confirmation letter']];
+function docChips(brandId){
+  const have = new Set(Store.all('doc').filter(d=>d.brandId===brandId).map(d=>d.type));
+  return `<span class="dchips">${DOC_CHIPS.map(([t,s,l])=>`<i class="${have.has(t)?'on':''}" title="${l}${have.has(t)?' made':' not made yet'}">${s}</i>`).join('')}</span>`;
+}
 function itemsFor(brandId){
   const docs = Store.all('doc').filter(d=>!brandId || d.brandId===brandId).map(d=>({kind:'doc', id:d.id, brandId:d.brandId, date:d.createdAt, label:Docs.TYPES[d.type]?.label||d.type, ref:d.data?.number||'', name:docFileName(d), amount:d.data?.amount?money(d.data.amount,d.data.currency):'', by:d.createdBy||d.updatedBy||'', src:'Made here', rec:d}));
   const files = Store.all('file').filter(f=>!brandId || f.brandId===brandId).map(f=>({kind:'file', id:f.id, brandId:f.brandId, date:f.createdAt, label:f.category, ref:'', name:f.name, amount:'', by:f.createdBy||'', src:'Uploaded · '+fmtSize(f.size||0), note:f.note, rec:f}));
@@ -528,14 +552,14 @@ function viewExhibitors(m){
     ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th class="num">Files</th>':''}</tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="muted">—</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
     <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
-    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td class="num">${itemsFor(b.id).length||''}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
   </tbody></table></div>`;
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
@@ -756,6 +780,7 @@ function viewDocuments(m){
     const rec = {id: d._docId || Store.uid(), type:t, brandId:state.docBrand, data:{...d}, createdBy:Store.me.name}; d._docId = rec.id;
     const existing = Store.get('doc', rec.id); if(existing) rec.createdAt = existing.createdAt;
     await Store.save('doc', rec, true);
+    try{ const ch = await syncBrandFromDoc(rec); if(ch.length) toast(`Exhibitor updated: ${ch.join(', ')}`); }catch(e){ console.warn('exhibitor sync failed', e); }
     if(t==='invoice' && window.syncInvoiceBookings){ try{ const r = await window.syncInvoiceBookings(rec); if(r.bus||r.ooh) toast(`Buses / OOH lists updated from this invoice`); }catch(e){ console.warn('booking sync failed', e); } }
     if(!existing && t==='invoice' && String(d.number)===String(st.invoiceNext)) await Store.saveSettings({invoiceNext: +st.invoiceNext+1});
     else if(!existing && t==='contract') await Store.saveSettings({contractNext: +st.contractNext+1});
