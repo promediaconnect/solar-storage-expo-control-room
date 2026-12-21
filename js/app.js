@@ -640,9 +640,9 @@ function viewOnboarding(m){
   <div class="kpis">${PIPE.map(([k,lab])=>`<div class="kpi"><div class="l">${lab}</div><div class="v">${done(k)}<span class="muted" style="font-size:15px"> / ${l.length}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.length?done(k)/l.length*100:0}%"></i></div></div>`).join('')}</div>
   ${trackerFilters(m,'oq')}
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall · booths</th>${PIPE.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th class="c">Progress</th></tr></thead><tbody>
-  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}</td><td class="small">${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
+  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}<button class="btn sm" data-rv="${esc(b.id)}" style="margin-top:4px" title="Make the reveal post">Reveal post</button></td><td class="small">${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
   </tbody></table></div>`;
-  wireTop(m); wireTrackerFilters(m,'oq'); wireSteps(m);
+  wireTop(m); wireTrackerFilters(m,'oq'); wireSteps(m); $$('[data-rv]',m).forEach(x=> x.onclick = ()=> window.openReveal(x.dataset.rv));
 }
 function viewBranding(m){
   const l = trackerList(), tab = state.brandTab, steps = tab==='design'?DESIGN:VIDEO, ed = can(tab);
