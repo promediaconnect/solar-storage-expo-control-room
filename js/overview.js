@@ -18,7 +18,8 @@ const fin = () => !['design'].includes(Store.me?.role);
 function rows(){
   const bus = Store.all('bus'), ooh = Store.all('ooh').filter(r=> r.brandId || r.clientName), docs = Store.all('doc');
   const out = A.brands().filter(b=>b.status!=='Cancelled').map(b=>{
-    const bb = bus.filter(r=>r.brandId===b.id), oo = ooh.filter(r=>r.brandId===b.id), dz = b.design||{};
+    const mine = r => r.brandId===b.id || (!r.brandId && keyOf(r.clientName)===keyOf(b.name));   // also bookings typed in by name
+    const bb = bus.filter(mine), oo = ooh.filter(mine), dz = b.design||{};
     return {b, name:b.name, type: onPlan(b) ? 'Stall on floor plan' : 'No stall', sponsor: b.sponsor && b.sponsor!=='None' ? b.sponsor : '',
       stall: onPlan(b) ? `Hall ${b.hall} · ${b.booths}` : '', bus: bb, buses: bb.reduce((s,r)=>s+(num(r.buses)||1),0), ooh: oo,
       brandDone: DSTEPS.filter(([k])=>dz[k]?.done).length, docs: new Set(docs.filter(d=>d.brandId===b.id).map(d=>d.type)),
