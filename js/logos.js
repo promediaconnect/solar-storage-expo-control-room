@@ -49,7 +49,7 @@ window.LogoLib = {all, add, pick, uploadFiles};
 function viewLogos(m){
   const ed = A.can('logos'), admin = Store.me?.role==='admin', q = A.state.logoQ || '';
   const l = all().filter(x=> !q || x.name.toLowerCase().includes(q.toLowerCase()) || usedBy(x.src).some(n=>n.toLowerCase().includes(q.toLowerCase())));
-  m.innerHTML = A.topbar('Logo Library', ed ? `<label class="btn pri">${icon('up')}Add logos<input type="file" id="lup" accept="image/*" multiple hidden></label>` : '') + `
+  m.innerHTML = A.topbar('Logo Library', `<button class="btn" id="lzip" ${l.length?'':'disabled'}>${icon('dl')}Download ${q?'these':'all'} (${l.length})</button>` + (ed ? `<label class="btn pri">${icon('up')}Add logos<input type="file" id="lup" accept="image/*" multiple hidden></label>` : '')) + `
   <div class="panel"><div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:14px">
     <input id="lsq" value="${esc(q)}" placeholder="Search by logo or exhibitor name…" style="flex:1;min-width:220px">
     <span class="small muted">${all().length} logos · kept even if an exhibitor’s logo is removed or the exhibitor is deleted</span></div>
@@ -62,6 +62,13 @@ function viewLogos(m){
   A.wireTop(m);
   $('#lsq',m).oninput = e=>{ A.state.logoQ = e.target.value; clearTimeout(A.state.logoT); A.state.logoT = setTimeout(()=>{ A.render(); const i = $('#lsq',document); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
   $('#lup',m) && ($('#lup',m).onchange = async e=>{ const added = await uploadFiles([...e.target.files]); toast(`${added.length} logo${added.length===1?'':'s'} added`); A.render(); });
+  $('#lzip',m).onclick = async ()=>{
+    try{ toast(`Preparing ${l.length} logos…`); const zip = new JSZip(), used = {};
+      for(const x of l){ const blob = await (await fetch(x.src)).blob(); const ext = (blob.type.split('/')[1]||'png').replace('jpeg','jpg').replace('svg+xml','svg');
+        let base = (x.name||'logo').replace(/[^\p{L}\p{N} ._-]+/gu,'').trim() || 'logo', n = base, i = 2; while(used[n.toLowerCase()]) n = `${base} ${i++}`; used[n.toLowerCase()] = 1;
+        zip.file(`${n}.${ext}`, blob); }
+      await UI.saveFile(await zip.generateAsync({type:'blob'}), `Solar-Storage-2027-Logos${q?'-'+q.replace(/[^\p{L}\p{N}]+/gu,'-'):''}.zip`);
+    }catch(e){ console.error(e); toast('Download failed: '+e.message); } };
   $$('[data-rn]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('logo', b.dataset.rn);
     modal({title:'Rename logo', narrow:true, body:`<label class="f">Name<input id="nn" value="${esc(r.name)}"></label>`, foot:`<button class="btn" data-c>Cancel</button><button class="btn pri" data-ok>Save</button>`,
       onMount(el, c){ el.querySelector('[data-c]').onclick = c; el.querySelector('[data-ok]').onclick = async ()=>{ r.name = $('#nn',el).value.trim()||r.name; await Store.save('logo', r, true); c(); A.render(); }; }}); });
