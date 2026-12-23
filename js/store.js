@@ -46,6 +46,18 @@ function lsLoad(){ try{ const s = localStorage.getItem(LS_KEY); if(s) mem = JSON
 function lsSave(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(mem)); }catch(e){ console.warn('localStorage full/unavailable', e); window.UI && UI.toast('Could not save in this browser (storage full?)'); } }
 function emit(){ listeners.forEach(f=>{ try{f()}catch(e){console.error(e)} }); }
 
+// Runs a database write; if the login has expired it refreshes it and tries once more.
+// When the login can't be refreshed (signed out elsewhere, revoked), the person is asked to sign in again.
+const isAuthErr = e => e && (e.status===401 || /jwt|expired|invalid.*token|not authenticated/i.test(e.message||'') || e.code==='PGRST301' || e.code==='PGRST303');
+async function withSession(op){
+  let { error } = await op();
+  if(error && isAuthErr(error)){
+    const { error: rErr } = await sb.auth.refreshSession();
+    if(!rErr) ({ error } = await op());
+    if(error && isAuthErr(error) || rErr){ Store.onSessionLost && Store.onSessionLost(); throw new Error('Your login has expired. Please sign in again — nothing was saved.'); }
+  }
+  if(error) throw error;
+}
 const Store = {
   LIVE, ROLES, uid,
   get me(){ return me; },
@@ -54,7 +66,10 @@ const Store = {
   async init(){
     if(LIVE){
       sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-      sb.auth.onAuthStateChange(ev => { if(ev==='PASSWORD_RECOVERY') Store.onRecovery && Store.onRecovery(); });
+      sb.auth.onAuthStateChange((ev, session) => {
+        if(ev==='PASSWORD_RECOVERY') Store.onRecovery && Store.onRecovery();
+        if(ev==='SIGNED_OUT' && me){ me = null; Store.onSessionLost && Store.onSessionLost(); }
+      });
       const { data } = await sb.auth.getSession();
       if(data.session){ await Store._loadProfile(data.session.user); }
     } else {
@@ -152,7 +167,7 @@ const Store = {
     const u = mem.users.find(x=>x.id===me.id); u.password = pw; lsSave();
   },
   async logout(){
-    if(LIVE) await sb.auth.signOut(); else { try{ localStorage.removeItem('ssp_me'); }catch(e){} }
+    if(LIVE) await sb.auth.signOut({scope:'local'}); else { try{ localStorage.removeItem('ssp_me'); }catch(e){} }
     me = null;
   },
   async listUsers(){
@@ -187,14 +202,18 @@ const Store = {
     await Store._put(rec); if(!silent) emit(); return obj;
   },
   async remove(kind, id){
+    const old = mem.records[id];
     delete mem.records[id];
-    if(LIVE){ const { error } = await sb.from('records').delete().eq('id', id); if(error) throw error; } else lsSave();
+    if(LIVE){
+      try{ await withSession(()=> sb.from('records').delete().eq('id', id)); }
+      catch(error){ if(old) mem.records[id] = old; emit(); window.UI && UI.toast('Delete failed: '+error.message); throw error; }
+    } else lsSave();
     emit();
   },
   async _put(rec){
     if(LIVE){
-      const { error } = await sb.from('records').upsert({id:rec.id, kind:rec.kind, data:rec.data, updated_at:new Date().toISOString(), updated_by:me?.id});
-      if(error){ console.error(error); window.UI && UI.toast('Save failed: '+error.message); throw error; }
+      try{ await withSession(()=> sb.from('records').upsert({id:rec.id, kind:rec.kind, data:rec.data, updated_at:new Date().toISOString(), updated_by:me?.id})); }
+      catch(error){ console.error(error); window.UI && UI.toast('Save failed: '+error.message); throw error; }
     } else lsSave();
   },
 

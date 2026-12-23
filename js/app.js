@@ -88,6 +88,10 @@ function setPasswordModal(title='Choose a new password'){
         try{ await Store.changePassword(a); close(); toast('Password changed'); }catch(e){ $('#nst',el).textContent = e.message; } }; }});
 }
 Store.onRecovery = () => setTimeout(()=> setPasswordModal('Set your new password'), 300);
+// The login ended (expired, or signed out on purpose): go back to the sign-in screen instead of failing quietly
+let lostShown = false;
+Store.onSessionLost = () => { if(lostShown) return; lostShown = true; document.querySelectorAll('.modal-bg,.led,.fmap').forEach(x=>x.remove());
+  renderLogin('Your login has expired. Please sign in again. If you were in the middle of a change, do it once more after signing in.'); setTimeout(()=> lostShown = false, 3000); };
 function signupModal(){
   modal({title:'Create your account', narrow:true, body:`<label class="f">Full name<input id="sn"></label><label class="f">Email<input id="se" type="email"></label><label class="f">Password (min 6)<input id="sp" type="password"></label><div id="serr" class="small" style="color:var(--red)"></div>`,
     foot:`<button class="btn pri" id="sgo">Create account</button>`, onMount(el, close){
