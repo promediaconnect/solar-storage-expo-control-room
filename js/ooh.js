@@ -8,9 +8,10 @@ const {$, $$} = A;
 const at = A.NAV.findIndex(n=>n.id==='documents');
 A.NAV.splice(at, 0,
   {id:'ooh', label:'OOH / Billboards', ic:'map', roles:['admin','expo','forms','social']},
-  {id:'buses', label:'Buses', ic:'list', roles:['admin','expo','forms','social']});
+  {id:'buses', label:'Buses', ic:'list', roles:['admin','expo','forms','social']},
+  {id:'gifting', label:'Gifting', ic:'star', roles:['admin','expo','forms','social']});
 A.EDIT.ooh = ['admin','expo','forms','design'];
-window.EXTRA_VIEWS = Object.assign(window.EXTRA_VIEWS||{}, {ooh:viewOOH, buses:viewBuses});
+window.EXTRA_VIEWS = Object.assign(window.EXTRA_VIEWS||{}, {ooh:viewOOH, buses:viewBuses, gifting:viewGifting});
 
 // ---------- shared bits ----------
 const BILLING = ['Paid','FOC (free)','Included in sponsorship'];
@@ -20,7 +21,10 @@ const DEF = {
   oohSize: ['20 x 10 ft','30 x 10 ft','40 x 20 ft','60 x 20 ft','10 x 5 ft','6 x 4 ft'],
   oohLight: ['Lit','Non-lit','Digital'],
   busType: ['Full wrap','Side panels','Back panel','Side + back','Interior branding'],
-  city: ['Lahore','Karachi','Islamabad','Rawalpindi','Faisalabad','Multan']
+  city: ['Lahore','Karachi','Islamabad','Rawalpindi','Faisalabad','Multan'],
+  giftItem: ['Diaries','Notebooks','Pens','Mugs','Tumblers','Water bottles','Tote bags','Backpacks','T-shirts','Polo shirts','Caps','Lanyards','Key chains','Power banks','USB drives','Desk organisers','Shields / awards','Gift hampers','Calendars','Umbrellas'],
+  giftBrand: ['Logo printed','Logo engraved','Embroidered','Co-branded (brand + expo)','Expo branding only','Plain (no branding)'],
+  giftStatus: ['Proposed','Artwork received','Sample approved','In production','Ready','Delivered']
 };
 const used = (kind, field, extra=[]) => [...new Set([...(extra||[]), ...Store.all(kind).map(r=>r[field]).filter(Boolean)])];
 const dl = (id, list) => `<datalist id="${id}">${list.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -360,5 +364,75 @@ function viewBuses(m){
   $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('bus', b.dataset.inv); const name = clientName(r);
     A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
       items:[{title:`${r.buses||''} BUSES`.trim(), desc:[r.type, r.route].filter(Boolean).join(' · '), amount:r.amount||''}], amount:String(r.amount||'')}); });
+}
+
+// ---------- Gifting: corporate gifts & branded giveaways for exhibitors, sponsors or other clients ----------
+function giftModal(gift){
+  const isNew = !gift; const r = gift ? structuredClone(gift) : {id:Store.uid(), clientType:'brand', qty:'', status:'Proposed'};
+  const ed = A.can('ooh');
+  modal({title: isNew ? 'Add gifting order' : `${clientName(r)} · ${r.qty||''} ${r.item||'items'}`, body:`
+    ${bookingFields(r, false)}
+    <div class="sec-t">Gift items</div>
+    <div class="grid3">
+      <label class="f">Item<input name="item" list="dl-gitem" value="${esc(r.item||'')}" placeholder="choose or type">${dl('dl-gitem', used('gift','item',DEF.giftItem))}</label>
+      <label class="f">Quantity<input name="qty" value="${esc(r.qty||'')}" inputmode="numeric" placeholder="100"></label>
+      <label class="f">Unit price (PKR)<input name="unit" value="${esc(r.unit||'')}" inputmode="decimal" placeholder="e.g. 850"></label>
+      <label class="f">Branding<input name="branding" list="dl-gbrand" value="${esc(r.branding||'')}" placeholder="choose or type">${dl('dl-gbrand', used('gift','branding',DEF.giftBrand))}</label>
+      <label class="f">Order status<input name="status" list="dl-gstat" value="${esc(r.status||'')}" placeholder="choose or type">${dl('dl-gstat', DEF.giftStatus)}</label>
+      <label class="f">Delivery date<input type="date" name="delivery" value="${esc(r.delivery||'')}"></label>
+      <label class="f" style="grid-column:1/4">Specs (colour, size, material, packaging)<input name="specs" value="${esc(r.specs||'')}"></label>
+    </div>
+    ${extraFields('giftCols', r)}
+    <label class="f">Notes<textarea name="notes" style="min-height:56px">${esc(r.notes||'')}</textarea></label>`,
+    foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>`}<button class="btn pri" id="ok">Save</button>` : '',
+    onMount(el, close){
+      wireBookingFields(el);
+      if(!ed) $$('input,select,textarea', el).forEach(i=> i.disabled = true);
+      // amount follows quantity × unit price unless typed in
+      const q = el.querySelector('[name=qty]'), u = el.querySelector('[name=unit]'), a = el.querySelector('[name=amount]');
+      let auto = !r.amount || num(r.amount)===num(r.qty)*num(r.unit);
+      a?.addEventListener('input', ()=> auto = false);
+      [q,u].forEach(i=> i?.addEventListener('input', ()=>{ if(auto && a && num(q.value) && num(u.value)) a.value = String(Math.round(num(q.value)*num(u.value))); }));
+      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.brandId && !r.clientName){ toast('Choose who the gifts are for'); return; } await Store.save('gift', r); close(); toast('Saved'); });
+      $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this gifting order?')){ await Store.remove('gift', r.id); close(); } });
+    }});
+}
+function viewGifting(m){
+  const f = A.state.gift ||= {q:'', status:'', billing:''};
+  const all = Store.all('gift').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
+  const q = f.q.toLowerCase();
+  const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!f.status || (r.status||'')===f.status) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
+  const units = all.reduce((t,r)=>t+num(r.qty),0), value = all.reduce((t,r)=>t+num(r.amount),0), xc = cols('giftCols'), ed = A.can('ooh');
+  const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
+  const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
+  m.innerHTML = A.topbar('Gifting', `${ed?`<button class="btn" id="cols">Columns</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting order</button>`:''}`) + `
+  <div class="kpis">
+    <div class="kpi hero"><div class="l">Gift items</div><div class="v">${units.toLocaleString()}</div><div class="s">${all.length} order${all.length===1?'':'s'}</div></div>
+    <div class="kpi"><div class="l">Clients</div><div class="v">${new Set(all.map(clientName)).size}</div></div>
+    <div class="kpi"><div class="l">Delivered</div><div class="v">${delivered.toLocaleString()}</div><div class="s">of ${units.toLocaleString()} items</div></div>
+    <div class="kpi"><div class="l">Gifting value</div><div class="v">${money(value)}</div></div>
+  </div>
+  <div class="filters"><input type="search" id="q" placeholder="Search client, item, branding…" value="${esc(f.q)}">
+    <select id="fs"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+    <select id="fb"><option value="">All billing</option>${BILLING.map(b=>`<option ${f.billing===b?'selected':''}>${b}</option>`).join('')}</select>
+    <span class="muted small">${list.length} order${list.length===1?'':'s'} · ${list.reduce((t,r)=>t+num(r.qty),0).toLocaleString()} items</span></div>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th>Client</th><th>Item</th><th class="num">Qty</th><th>Branding</th>${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th><th>Delivery</th><th>Billing</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span>${r.clientType==='other'?' <span class="tag st-Lead">other client</span>':''}</td>
+    <td>${esc(r.item||'')}${r.specs?`<div class="small muted">${esc(r.specs)}</div>`:''}</td><td class="num"><b>${r.qty?num(r.qty).toLocaleString():''}</b></td><td class="small">${esc(r.branding||'')}</td>
+    ${xc.map(c=>`<td class="small">${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stTag(r.status)}</td><td class="small">${r.delivery?esc(fmtShort(r.delivery)):''}</td><td>${billTag(r.billing)}</td><td class="num">${r.amount?money(r.amount):''}</td>
+    <td onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No gifting orders yet.</div></td></tr>`}
+  </tbody></table></div>`;
+  A.wireTop(m);
+  $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
+  $('#fs',m).onchange = e=>{ f.status = e.target.value; A.render(); };
+  $('#fb',m).onchange = e=>{ f.billing = e.target.value; A.render(); };
+  $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> giftModal(Store.get('gift', tr.dataset.id)));
+  $('#add',m) && ($('#add',m).onclick = ()=> giftModal());
+  $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('giftCols','Gifting columns'));
+  $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Item:r.item||'', Quantity:num(r.qty)||'', 'Unit price':num(r.unit)||'', Branding:r.branding||'', Specs:r.specs||'',
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:r.status||'', Delivery:r.delivery||'', Billing:r.billing||'', 'Amount (PKR)':num(r.amount)||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
+  $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('gift', b.dataset.inv); const name = clientName(r);
+    A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
+      items:[{title:`${r.qty||''} ${r.item||'Gift items'}`.trim(), desc:[r.branding, r.specs].filter(Boolean).join(' · '), amount:r.amount||''}], amount:String(r.amount||'')}); });
 }
 })();

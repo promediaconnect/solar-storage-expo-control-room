@@ -299,7 +299,7 @@ async function mergeBrands(keep, dups){
     keep.hall ||= d.hall; keep.sqm = String(num(keep.sqm) + num(d.sqm) || keep.sqm || '');
     for(const k of ['logo','company','contact','designation','phone','email','ntn','address','country']) if(!keep[k] && d[k]) keep[k] = d[k];
     if(num(d.amount) && !num(keep.amount)) keep.amount = d.amount;
-    for(const kind of ['doc','file','bus','ooh','post']) for(const r of Store.all(kind).filter(r=> r.brandId===d.id || r.data?.brandId===d.id)){
+    for(const kind of ['doc','file','bus','ooh','gift','post']) for(const r of Store.all(kind).filter(r=> r.brandId===d.id || r.data?.brandId===d.id)){
       if(r.brandId===d.id) r.brandId = keep.id; if(r.data?.brandId===d.id) r.data.brandId = keep.id; await Store.save(kind, r, true); }
     if(d.logo) window.LogoLib?.add(d.logo, d.name);
     await Store.remove('brand', d.id);
