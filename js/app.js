@@ -112,7 +112,7 @@ function start(){
   const nav = NAV.filter(n=>n.roles.includes(me.role));
   app.innerHTML = `<div class="shell"><aside class="side" id="side">
     <div class="brand"><img src="${esc(S().logo||ASSET('assets/logo.png'))}" alt=""><b>Expo Control Room<br><span style="font-weight:400;color:#bcd3bc">${esc(S().eventDates)}</span></b></div>
-    ${nav.map(n=>`<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`).join('')}
+    ${navHTML(nav)}
     <div class="who"><b>${esc(me.name)}</b><span class="role">${esc(Store.ROLES[me.role]?.label||me.role)}</span><br><div class="row" style="gap:6px"><button class="btn sm" id="chpw" style="background:transparent;color:#dfe9df;border-color:#ffffff33">Change password</button><button class="btn sm" id="logout" style="background:transparent;color:#dfe9df;border-color:#ffffff33">${icon('logout')}Sign out</button></div></div>
   </aside><main class="main" id="main"></main></div>`;
   $('#chpw').onclick = ()=> setPasswordModal();
@@ -120,11 +120,28 @@ function start(){
   window.onhashchange = () => go(location.hash.slice(1));
   go(location.hash.slice(1));
 }
+// Side-panel groups: these pages sit under one heading that opens to show them all
+const NAV_GROUPS = [{id:'mkt', label:'Marketing & Reveals', ic:'star', items:['onboarding','reveal','logos','branding']}];
+function navHTML(nav){
+  const link = n => `<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`, done = new Set(); let out = '';
+  for(const n of nav){
+    if(done.has(n.id)) continue;
+    const g = NAV_GROUPS.find(g=>g.items.includes(n.id));
+    if(!g){ out += link(n); continue; }
+    const items = g.items.map(id=>nav.find(x=>x.id===id)).filter(Boolean); items.forEach(x=>done.add(x.id));
+    if(items.length===1){ out += link(items[0]); continue; }
+    out += `<div class="navg" data-g="${g.id}"><button class="nav navh" type="button" aria-expanded="false">${icon(g.ic)}<span>${g.label}</span><span class="chev">▸</span></button><div class="navsub">${items.map(link).join('')}</div></div>`;
+  }
+  return out;
+}
+function setGroup(el, open){ el.classList.toggle('open', open); el.querySelector('.navh').setAttribute('aria-expanded', open); }
+document.addEventListener('click', e=>{ const h = e.target.closest('.side .navh'); if(!h) return; const g = h.parentElement; setGroup(g, !g.classList.contains('open')); });
 function go(r){
   const me = Store.me; if(!me) return;
   const allowed = NAV.filter(n=>n.roles.includes(me.role)).map(n=>n.id);
   route = allowed.includes(r) ? r : allowed[0];
   $$('.side a.nav').forEach(a=>a.classList.toggle('on', a.dataset.r===route));
+  $$('.side .navg').forEach(g=>{ const has = !!g.querySelector(`a[data-r="${route}"]`); g.classList.toggle('has', has); if(has) setGroup(g, true); });
   $('#side')?.classList.remove('open');
   render();
 }
