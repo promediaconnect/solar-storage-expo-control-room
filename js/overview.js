@@ -45,7 +45,8 @@ function viewOverview(m){
     .sort((a,b)=> (a.other-b.other) || (b.sponsor?1:0)-(a.sponsor?1:0) || a.name.localeCompare(b.name));
   const count = k => all.filter(r=>({plan:r.type==='Stall on floor plan', noplan:r.type!=='Stall on floor plan', sponsors:!!r.sponsor, buses:r.buses>0, ooh:r.ooh.length>0, others:r.other}[k])).length;
   const tot = {buses: all.reduce((s,r)=>s+r.buses,0), ooh: all.reduce((s,r)=>s+r.ooh.length,0)};
-  const chips = [['all',`All (${all.length})`],['plan',`On floor plan (${count('plan')})`],['noplan',`Not on floor plan (${count('noplan')})`],['sponsors',`Sponsors (${count('sponsors')})`],['buses',`With buses (${count('buses')})`],['ooh',`With billboards (${count('ooh')})`],['others',`Bus / billboard clients not added (${count('others')})`]];
+  const chips = [['all',`All (${all.length})`],['plan',`On floor plan (${count('plan')})`],['noplan',`Not on floor plan (${count('noplan')})`],['sponsors',`Sponsors (${count('sponsors')})`]];
+  if(!chips.some(([k])=>k===f.show)) f.show = 'all';
   m.innerHTML = A.topbar('Brand Overview', `<button class="btn" id="ovx">${icon('dl')}Excel</button>${A.can('brand')?`<button class="btn pri" id="ovadd">${icon('plus')}Add sponsor without stall</button>`:''}`) + `
   <div class="kpis">
     <div class="kpi"><div class="l">With a stall</div><div class="v">${count('plan')}</div><div class="s">on the floor plans</div></div>
