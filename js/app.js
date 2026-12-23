@@ -34,7 +34,7 @@ const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','Wha
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
 
-let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), editNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), editNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:'',show:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
 
 const brands = () => Store.all('brand');
 const S = () => Store.settings();
@@ -557,6 +557,8 @@ function filtered(){
     if(f.sponsor==='any' ? !(b.sponsor&&b.sponsor!=='None') : f.sponsor && (b.sponsor||'None')!==f.sponsor) return false;
     if(f.status && b.status!==f.status) return false;
     if(f.map){ const on = HallMap.boothCheck(b, all).onMap; if(f.map==='on'&&!on || f.map==='off'&&on) return false; }
+    const hasBooth = b.hall!=='Other' && parseBooths(b.booths).length>0;
+    if(f.show==='booth' && !hasBooth || f.show==='nobooth' && hasBooth || f.show==='sponsors' && !(b.sponsor && b.sponsor!=='None')) return false;
     if(q && !(`${b.name} ${b.company} ${b.booths} ${b.contact} ${b.phone} ${b.email}`.toLowerCase().includes(q))) return false;
     return true;
   });
@@ -570,12 +572,14 @@ function viewExhibitors(m){
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
   const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
   m.innerHTML = topbar('Exhibitors & Booths', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['','All brands'],['booth','With booth (on floor plan)'],['nobooth','No booth'],['sponsors','Sponsors (with or without booth)']].map(([k,lab])=>{
+      const n = all.filter(b=>{ const hb = b.hall!=='Other' && parseBooths(b.booths).length>0; return !k || (k==='booth'&&hb) || (k==='nobooth'&&!hb) || (k==='sponsors'&&b.sponsor&&b.sponsor!=='None'); }).length;
+      return `<button class="chipbtn ${(f.show||'')===k?'on':''}" data-show="${k}">${lab} (${n})</button>`; }).join('')}</div>
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
-    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth']],f.hall,'All halls')}
+    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3']],f.hall,'All halls')}
     ${sel('fs',[['any','Any sponsor'],...SPONSORS.map(s=>[s,s]),['None','Not a sponsor']],f.sponsor,'Sponsorship: all')}
     ${sel('fst',STATUSES.map(s=>[s,s]),f.status,'All statuses')}
-    ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
@@ -590,7 +594,8 @@ function viewExhibitors(m){
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
   $('#q',m).oninput = e => { f.q = e.target.value; rer(); };
-  [['fh','hall'],['fs','sponsor'],['fst','status'],['fm','map']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
+  [['fh','hall'],['fs','sponsor'],['fst','status']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
+  $$('[data-show]',m).forEach(b=> b.onclick = ()=>{ f.show = b.dataset.show; if(f.show==='nobooth') f.hall = ''; render(); });
   $$('th.sort',m).forEach(t=> t.onclick = ()=>{ const k=t.dataset.k; state.sort = {k, d: state.sort.k===k ? -state.sort.d : 1}; render(); });
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> brandModal());
