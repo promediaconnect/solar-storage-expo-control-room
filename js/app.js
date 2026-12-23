@@ -347,7 +347,7 @@ function brandModal(b, prefill){
     <div class="grid3">
       <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
       <label class="f">Booking status<select name="status">${opt(STATUSES, b.status)}</select></label>
-      <label class="f">Type<select name="kind">${opt(['Exhibitor','Feature'], b.kind||'Exhibitor')}</select></label>
+      <label class="f">Type<select name="kind">${opt(['Exhibitor','Sponsor (no stall)','Branding partner','Feature'], b.kind||'Exhibitor')}</select></label>
     </div>
     <div class="sec-t">Company & contact</div>
     <div class="grid3">
@@ -677,7 +677,7 @@ function viewBranding(m){
   <div class="map-tools"><div class="seg"><button data-t="design" class="${tab==='design'?'on':''}">Expo branding designs</button><button data-t="video" class="${tab==='video'?'on':''}">Brand videos</button></div></div>
   ${trackerFilters(m,'bq')}
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th>${steps.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th>Links & notes</th></tr></thead><tbody>
-  ${l.map(b=>{ const g = b[tab]||{}; return `<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div><div class="small muted">Hall ${esc(b.hall)} · ${esc(b.booths)}</div>${tierTag(b)}</td>${steps.map(([k,lab])=>stepCell(b,tab,k,lab,ed)).join('')}
+  ${l.map(b=>{ const g = b[tab]||{}; return `<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div><div class="small muted">${b.hall==='Other'||!b.booths?'No stall · '+esc(b.kind||''):'Hall '+esc(b.hall)+' · '+esc(b.booths)}</div>${tierTag(b)}</td>${steps.map(([k,lab])=>stepCell(b,tab,k,lab,ed)).join('')}
     <td style="min-width:220px">${linkFields.map(([k,lab])=> safeUrl(g[k]) ? `<a class="small" href="${esc(safeUrl(g[k]))}" target="_blank" rel="noopener">${lab}</a><br>` : (g[k]&&k==='postedLinks' ? g[k].split('\n').map(u=>safeUrl(u)?`<a class="small" href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/,'').slice(0,34))}</a>`:'').join('<br>')+'<br>' : '')).join('')}
       ${g.notes?`<div class="small muted">${esc(g.notes)}</div>`:''}${ed?`<button class="btn sm" data-lk="${esc(b.id)}">${icon('link')}Links & notes</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">No brands.</div></td></tr>'}
   </tbody></table></div>`;
