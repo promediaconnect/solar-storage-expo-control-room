@@ -318,7 +318,7 @@ function brandModal(b, prefill){
       <label class="f">Company (legal name, for documents)<input name="company" value="${esc(b.company)}" placeholder="e.g. DJDC Pakistan"></label>
     </div>
     <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
-      <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm danger" id="lrm">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
+      <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm" id="llib">From library</button><button type="button" class="btn sm danger" id="lrm" title="Takes it off this exhibitor; it stays in the Logo Library">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
     <div class="sec-t">Booth</div>
     <div class="grid3">
       <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other / not on a plan']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -367,12 +367,14 @@ function brandModal(b, prefill){
         if($('#bal',el)) $('#bal',el).value = (f('currency').value)+' '+Math.round(num(f('amount').value)-num(f('received').value)).toLocaleString();
       };
       ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); upd();
-      $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; });
+      $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; window.LogoLib?.add(b.logo, f('name').value || file.name); });
+      $('#llib',el) && ($('#llib',el).onclick = async ()=>{ const src = await window.LogoLib.pick({title:`Logo for ${f('name').value||'this exhibitor'}`, current:b.logo}); if(src){ b.logo = src; $('#lp',el).innerHTML = `<img src="${esc(src)}" alt="">`; } });
       $('#lrm',el) && ($('#lrm',el).onclick = ()=>{ b.logo=''; $('#lp',el).innerHTML='<span class="small muted">No logo</span>'; });
       el.querySelector('[data-x2]')?.addEventListener('click', close);
       el.querySelector('[data-save]')?.addEventListener('click', async ()=>{
         $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.type==='checkbox' ? i.checked : i.value.trim());
         if(!b.name){ toast('Brand name is required'); f('name').focus(); return; }
+        if(b.logo) window.LogoLib?.add(b.logo, b.name);
         b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
         await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
       });

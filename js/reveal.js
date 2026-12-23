@@ -6,7 +6,7 @@ const {esc, toast, icon} = UI;
 const {$, $$} = A;
 
 const at = A.NAV.findIndex(n=>n.id==='onboarding');
-A.NAV.splice(at+1, 0, {id:'reveal', label:'Reveal Posts', ic:'star', roles:['admin','expo','social','design']});
+A.NAV.splice(at+1, 0, {id:'reveal', label:'Reveal Posts', ic:'edit', roles:['admin','expo','social','design']});
 A.EDIT.reveal = ['admin','expo','social','design'];
 window.EXTRA_VIEWS = Object.assign(window.EXTRA_VIEWS||{}, {reveal:viewReveal});
 
@@ -47,7 +47,7 @@ async function draw(cv){
     g.fillText(cur.label, t.label.x, t.label.y); g.restore(); }
   // logo, centred in the white card
   const box = {w: t.logo.w*cur.logoScale/100, h: t.logo.h*cur.logoScale/100, cx: t.logo.cx, cy: t.logo.cy + (cur.logoDY||0)};
-  const logo = b?.logo ? await loadImg(b.logo) : null;
+  const src = cur.logoSrc || b?.logo, logo = src ? await loadImg(src) : null;
   if(logo){ const k = Math.min(box.w/logo.naturalWidth, box.h/logo.naturalHeight); const w = logo.naturalWidth*k, h = logo.naturalHeight*k;
     g.imageSmoothingQuality = 'high'; g.drawImage(logo, box.cx - w/2, box.cy - h/2, w, h); }
   else if(b){ g.save(); g.fillStyle = '#1f2a22'; g.textAlign = 'center'; g.textBaseline = 'middle'; let fs = 110; g.font = `700 ${fs}px Montserrat, Arial`;
@@ -60,20 +60,21 @@ async function draw(cv){
 function viewReveal(m){
   const ed = A.can('reveal'), list = A.brands().filter(b=>b.status!=='Cancelled').sort((a,b)=>a.name.localeCompare(b.name));
   const want = A.state.revealBrand; A.state.revealBrand = null;
-  if(!cur || want){ const b = Store.get('brand', want || cur?.brandId) || null; cur = {brandId: b?.id||'', label: labelFor(b), logoScale: 100, logoDY: 0, extra: ''}; }
+  if(!cur || want){ const b = Store.get('brand', want || cur?.brandId) || null; cur = {brandId: b?.id||'', label: labelFor(b), logoScale: 100, logoDY: 0, extra: '', logoSrc: ''}; }
   const b = cur.brandId && Store.get('brand', cur.brandId), t = tpl();
   m.innerHTML = A.topbar('Reveal Posts', '') + `
   <div class="rv">
     <div class="panel rv-side">
       <label class="f">Exhibitor / sponsor<select id="rvb"><option value="">— choose —</option>${list.map(x=>`<option value="${esc(x.id)}" ${x.id===cur.brandId?'selected':''}>${esc(x.name)}${x.logo?'':' (no logo)'}</option>`).join('')}</select></label>
-      ${b && !b.logo ? `<div class="led-warn">${esc(b.name)} has no logo yet — the name is shown instead. Add a logo on the exhibitor to use it here.</div>` : ''}
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="rvpick">${icon('up')}Choose / upload logo</button>${cur.logoSrc && b?.logo ? `<button class="btn sm" id="rvorig">Use ${esc(b.name)}’s own logo</button>` : ''}</div>
+      ${b && !b.logo && !cur.logoSrc ? `<div class="led-warn">${esc(b.name)} has no logo yet — the name is shown instead. Add a logo on the exhibitor to use it here.</div>` : ''}
       <label class="f">Banner text<input id="rvl" value="${esc(cur.label)}"></label>
       <div class="row" style="gap:6px;flex-wrap:wrap">${['EXHIBITOR','TITLE SPONSOR','PLATINUM SPONSOR','DIAMOND SPONSOR','GOLD SPONSOR','SILVER SPONSOR','PARTNER'].map(v=>`<button class="btn sm" data-lab="${v}">${v.replace(' SPONSOR','')}</button>`).join('')}</div>
       <label class="f">Logo size <span class="muted small" id="rvsv">${cur.logoScale}%</span><input type="range" id="rvs" min="40" max="140" value="${cur.logoScale}"></label>
       <label class="f">Logo up / down<input type="range" id="rvy" min="-120" max="120" value="${cur.logoDY}"></label>
       <label class="f">Extra line under the logo (optional)<input id="rve" value="${esc(cur.extra)}" placeholder="e.g. Hall 2 · Booths 57-66"></label>
       ${b ? `<button class="btn sm" id="rvfill" style="align-self:flex-start">Use hall & booths</button>` : ''}
-      <button class="btn pri" id="rvdl" ${b?'':'disabled'}>${icon('dl')}Download JPG</button>
+      <button class="btn pri" id="rvdl" ${b||cur.logoSrc?'':'disabled'}>${icon('dl')}Download JPG</button>
       ${ed ? `<details class="rv-adv"><summary>Background & text style (shared with the team)</summary>
         <label class="f">Background image (1600 × 1200 works best)<input type="file" id="rvbg" accept="image/*"></label>
         ${t.bg ? `<button class="btn sm" id="rvbgx">Use the standard background</button>` : ''}
@@ -99,7 +100,9 @@ function viewReveal(m){
   const cv = $('#rvc', m);
   const redraw = () => draw(cv).catch(e=>console.error(e));
   redraw();
-  $('#rvb',m).onchange = e=>{ const nb = Store.get('brand', e.target.value); cur = {brandId: nb?.id||'', label: labelFor(nb), logoScale:100, logoDY:0, extra:''}; A.render(); };
+  $('#rvb',m).onchange = e=>{ const nb = Store.get('brand', e.target.value); cur = {brandId: nb?.id||'', label: labelFor(nb), logoScale:100, logoDY:0, extra:'', logoSrc:''}; A.render(); };
+  $('#rvpick',m).onclick = async ()=>{ const src = await window.LogoLib.pick({title:'Logo for this post', current: cur.logoSrc || b?.logo}); if(src){ cur.logoSrc = src; A.render(); } };
+  $('#rvorig',m) && ($('#rvorig',m).onclick = ()=>{ cur.logoSrc = ''; A.render(); });
   $('#rvl',m).oninput = e=>{ cur.label = e.target.value; redraw(); };
   $$('[data-lab]',m).forEach(x=> x.onclick = ()=>{ cur.label = x.dataset.lab; $('#rvl',m).value = cur.label; redraw(); });
   $('#rvs',m).oninput = e=>{ cur.logoScale = +e.target.value; $('#rvsv',m).textContent = cur.logoScale+'%'; redraw(); };
@@ -107,7 +110,7 @@ function viewReveal(m){
   $('#rve',m).oninput = e=>{ cur.extra = e.target.value; redraw(); };
   $('#rvfill',m) && ($('#rvfill',m).onclick = ()=>{ cur.extra = `Hall ${b.hall} · Booth${UI.parseBooths(b.booths).length>1?'s':''} ${b.booths}`; $('#rve',m).value = cur.extra; redraw(); });
   $('#rvdl',m).onclick = ()=> new Promise(res=> cv.toBlob(res, 'image/jpeg', 0.95)).then(blob=>{
-    const name = `Solar-Storage-2027-${(b.name||'Exhibitor').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')}-${cur.label.replace(/[^\p{L}\p{N}]+/gu,'-')}.jpg`;
+    const name = `Solar-Storage-2027-${(b?.name||'Exhibitor').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')}-${cur.label.replace(/[^\p{L}\p{N}]+/gu,'-')}.jpg`;
     return UI.saveFile(blob, name); }).catch(e=>toast('Download failed: '+e.message));
   if(!ed) return;
   const setStyle = async (part, k, v) => { const r = structuredClone(A.S().revealTpl || {}); r[part] = {...(r[part]||{}), [k]: v}; await Store.saveSettings({revealTpl: r}); redraw(); };
