@@ -795,9 +795,9 @@ function viewDocuments(m){
     if(kind==='items') return `<div><div class="small muted" style="margin-bottom:4px">${lab} — green heading, grey details, amount (amounts add up to the total)</div>${(d.items||[]).map((it,i)=>`<div style="border:1px solid var(--line);border-radius:9px;padding:8px;margin-bottom:8px;display:grid;gap:6px"><div class="row"><input data-it="${i}" data-ik="title" value="${esc(it.title||'')}" placeholder="Heading (green) e.g. 3 BUSES / Title Sponsor" style="flex:1"><input data-it="${i}" data-ik="amount" value="${esc(it.amount??'')}" style="width:120px" placeholder="Amount"><button class="btn sm ghost" data-rmit="${i}" aria-label="Remove line">✕</button></div><textarea data-it="${i}" data-ik="desc" style="min-height:52px" placeholder="Details (grey) e.g. Booth no : 159-170">${esc(it.desc||'')}</textarea></div>`).join('')}<button class="btn sm" id="addit">${icon('plus')}Add line</button></div>`;
     return `<label class="f">${lab}<input data-f="${k}" value="${esc(d[k])}"></label>`;
   };
-    m.innerHTML = topbar('Documents') + `
+    m.innerHTML = topbar(Docs.TYPES[t]?.label || 'Documents') + `
   <div class="docs-layout"><div class="panel">
-    <div class="doctype">${Object.entries(Docs.TYPES).map(([k,v])=>`<button data-t="${k}" class="${k===t?'on':''}">${v.label}</button>`).join('')}</div>
+
     <div class="doc-form">
       <label class="f">Fill from exhibitor<select id="db"><option value="">— choose a brand —</option>${bl.map(b=>`<option value="${esc(b.id)}" ${state.docBrand===b.id?'selected':''}>${esc(b.name)} · H${esc(b.hall)} · ${esc(b.booths)}</option>`).join('')}</select></label>
       <div class="sec-t">Details (all editable)</div>
