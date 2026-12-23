@@ -47,21 +47,21 @@ function viewOverview(m){
   const tot = {buses: all.reduce((s,r)=>s+r.buses,0), ooh: all.reduce((s,r)=>s+r.ooh.length,0)};
   const chips = [['all',`All (${all.length})`],['plan',`On floor plan (${count('plan')})`],['noplan',`Not on floor plan (${count('noplan')})`],['sponsors',`Sponsors (${count('sponsors')})`]];
   if(!chips.some(([k])=>k===f.show)) f.show = 'all';
-  m.innerHTML = A.topbar('Brand Overview', `<button class="btn" id="ovx">${icon('dl')}Excel</button>${A.can('brand')?`<button class="btn pri" id="ovadd">${icon('plus')}Add sponsor without stall</button>`:''}`) + `
+  m.innerHTML = A.topbar('Brand Overview', `<button class="btn" id="ovx">${icon('dl')}Excel</button>${A.can('brand')?`<button class="btn pri" id="ovadd">${icon('plus')}Add brand with no booth</button>`:''}`) + `
   <div class="kpis">
-    <div class="kpi"><div class="l">With a stall</div><div class="v">${count('plan')}</div><div class="s">on the floor plans</div></div>
-    <div class="kpi"><div class="l">Without a stall</div><div class="v">${count('noplan')}</div><div class="s">branding / buses / billboards</div></div>
+    <div class="kpi"><div class="l">With a booth</div><div class="v">${count('plan')}</div><div class="s">on the floor plans</div></div>
+    <div class="kpi"><div class="l">No booth</div><div class="v">${count('noplan')}</div><div class="s">branding / buses / billboards</div></div>
     <div class="kpi"><div class="l">Buses</div><div class="v">${tot.buses}</div><div class="s">booked</div></div>
     <div class="kpi"><div class="l">Billboards</div><div class="v">${tot.ooh}</div><div class="s">booked</div></div>
   </div>
   <div class="panel">
   <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips.map(([k,l])=>`<button class="chipbtn ${f.show===k?'on':''}" data-sh="${k}">${l}</button>`).join('')}</div>
   <input id="ovq" value="${esc(f.q)}" placeholder="Search brand…" style="margin-bottom:10px">
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Stall</th><th>Sponsorship</th><th class="num">Buses</th><th class="num">Billboards</th><th>Indoor branding</th>${fin()?'<th>Documents</th><th class="num">Total value</th>':''}</tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Booth</th><th>Sponsorship</th><th class="num">Buses</th><th class="num">Billboards</th><th>Indoor branding</th>${fin()?'<th>Documents</th><th class="num">Total value</th>':''}</tr></thead><tbody>
   ${l.map((r,i)=>`<tr data-ov="${i}" style="cursor:pointer">
     <td>${r.b ? A.logoHTML(r.b) : ''}</td>
     <td><div class="bname">${esc(r.name)}</div>${r.other?'<span class="tag offmap">Not a brand yet</span>':''}</td>
-    <td>${r.stall ? esc(r.stall) : '<span class="muted">No stall</span>'}</td>
+    <td>${r.stall ? esc(r.stall) : '<span class="tag nobooth">No booth</span>'}</td>
     <td>${r.sponsor ? A.tierTag(r.b) : '<span class="muted">—</span>'}</td>
     <td class="num">${r.buses||'<span class="muted">—</span>'}</td>
     <td class="num">${r.ooh.length||'<span class="muted">—</span>'}</td>
@@ -74,7 +74,7 @@ function viewOverview(m){
   $('#ovq',m).oninput = e=>{ f.q = e.target.value; clearTimeout(A.state.ovT); A.state.ovT = setTimeout(()=>{ A.render(); const i = $('#ovq',document); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }, 250); };
   $$('[data-ov]',m).forEach(tr=> tr.onclick = ()=> detail(l[+tr.dataset.ov]));
   $('#ovadd',m) && ($('#ovadd',m).onclick = ()=> addNoStall());
-  $('#ovx',m).onclick = ()=>{ const data = l.map(r=>({Brand:r.name, Stall:r.stall||'No stall', Sponsorship:r.sponsor, Buses:r.buses||'', Billboards:r.ooh.length||'',
+  $('#ovx',m).onclick = ()=>{ const data = l.map(r=>({Brand:r.name, Booth:r.stall||'No booth', Sponsorship:r.sponsor, Buses:r.buses||'', Billboards:r.ooh.length||'',
       'Indoor branding':r.other?'':`${r.brandDone}/5`, ...(fin()?{Documents:[...r.docs].join(', '), 'Total value':r.value||''}:{}), Note:r.other?'Not added as a brand':''}));
     const ws = XLSX.utils.json_to_sheet(data), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Brands');
     UI.saveFile(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/octet-stream'}), 'Solar-Storage-2027-Brand-Overview.xlsx'); };
@@ -85,7 +85,7 @@ function detail(r){
   const oohRows = r.ooh.map(x=>`<tr><td>${esc(x.code||'')}</td><td>${esc(x.location||'')}${x.size?' · '+esc(x.size):''}</td>${fin()?`<td class="num">${x.amount?money(x.amount):''}</td>`:''}<td>${x.invoiceNo?'Invoice '+esc(x.invoiceNo):esc(x.billing||'')}</td></tr>`).join('');
   modal({title: r.name, body:`
     <div class="grid2" style="margin-bottom:10px">
-      <div><div class="small muted">Stall</div><b>${r.stall?esc(r.stall):'No stall on the floor plan'}</b></div>
+      <div><div class="small muted">Booth</div><b>${r.stall?esc(r.stall):'No booth (not on the floor plan)'}</b></div>
       <div><div class="small muted">Sponsorship</div><b>${r.sponsor?esc(r.sponsor):'—'}</b></div>
     </div>
     <div class="sec-t">Buses (${r.buses})</div>${busRows?`<table class="t"><tbody>${busRows}</tbody></table>`:'<p class="small muted">None</p>'}
@@ -104,7 +104,7 @@ async function makeBrand(name, extra={}){
   await Store.save('brand', b, true); return b;
 }
 function addNoStall(){
-  modal({title:'Add sponsor / brand without a stall', narrow:true, body:`
+  modal({title:'Add sponsor / brand with no booth', narrow:true, body:`
     <label class="f">Brand name<input id="nn" placeholder="e.g. Huawei"></label>
     <label class="f">Sponsorship<select id="ns"><option>None</option>${['Title','Platinum','Diamond','Gold','Silver'].map(t=>`<option>${t}</option>`).join('')}</select></label>
     <p class="small muted">It won’t appear on the floor plan, but it shows in Exhibitors, Sponsors, Branding, Reveal Posts, Documents, Buses and Billboards like everyone else.</p>`,

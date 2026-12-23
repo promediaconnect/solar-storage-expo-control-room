@@ -338,7 +338,7 @@ function brandModal(b, prefill){
       <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm" id="llib">From library</button><button type="button" class="btn sm danger" id="lrm" title="Takes it off this exhibitor; it stays in the Logo Library">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
     <div class="sec-t">Booth</div>
     <div class="grid3">
-      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other / not on a plan']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth (not on a plan)']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
       <label class="f">Booth numbers <span class="muted small">(several groups: separate with commas)</span><input name="booths" value="${esc(b.booths)}" placeholder="e.g. 25-36, 63-74, 1-2"></label>
       <label class="f">Area SQM (auto = booths × ${st.boothSqm})<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label>
     </div>
@@ -572,7 +572,7 @@ function viewExhibitors(m){
   m.innerHTML = topbar('Exhibitors & Booths', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
-    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other']],f.hall,'All halls')}
+    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth']],f.hall,'All halls')}
     ${sel('fs',[['any','Any sponsor'],...SPONSORS.map(s=>[s,s]),['None','Not a sponsor']],f.sponsor,'Sponsorship: all')}
     ${sel('fst',STATUSES.map(s=>[s,s]),f.status,'All statuses')}
     ${sel('fm',[['on','On the plan'],['off','Not on the plan']],f.map,'Plan: all')}
@@ -581,7 +581,7 @@ function viewExhibitors(m){
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
-    <td>${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="muted">—</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
+    <td>${b.hall==='Other'?'<span class="muted">—</span>':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="tag nobooth">No booth</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
     <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
@@ -645,7 +645,7 @@ function wireSteps(m, perm){
 function trackerFilters(m, id){
   const f = state.filt;
   return `<div class="filters"><input type="search" id="${id}" placeholder="Search brand…" value="${esc(f.q)}">
-    <select id="th"><option value="">All halls</option>${['1','2','3','Other'].map(h=>`<option value="${h}" ${f.hall===h?'selected':''}>${h==='Other'?'Other':'Hall '+h}</option>`).join('')}</select>
+    <select id="th"><option value="">All halls</option>${['1','2','3','Other'].map(h=>`<option value="${h}" ${f.hall===h?'selected':''}>${h==='Other'?'No booth':'Hall '+h}</option>`).join('')}</select>
     <select id="ts"><option value="">All brands</option><option value="any" ${f.sponsor==='any'?'selected':''}>Sponsors only</option></select>
     <span class="muted small">Tap an empty box to tick it (date is saved). Tap a ticked box to add a link, note, or untick.</span></div>`;
 }
@@ -666,7 +666,7 @@ function viewOnboarding(m){
   <div class="kpis">${PIPE.map(([k,lab])=>`<div class="kpi"><div class="l">${lab}</div><div class="v">${done(k)}<span class="muted" style="font-size:15px"> / ${l.length}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.length?done(k)/l.length*100:0}%"></i></div></div>`).join('')}</div>
   ${trackerFilters(m,'oq')}
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall · booths</th>${PIPE.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th class="c">Progress</th></tr></thead><tbody>
-  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}<button class="btn sm" data-rv="${esc(b.id)}" style="margin-top:4px" title="Make the reveal post">Reveal post</button></td><td class="small">${b.hall==='Other'?'Other':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
+  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}<button class="btn sm" data-rv="${esc(b.id)}" style="margin-top:4px" title="Make the reveal post">Reveal post</button></td><td class="small">${b.hall==='Other'||!b.booths?'<span class="tag nobooth">No booth</span>':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
   </tbody></table></div>`;
   wireTop(m); wireTrackerFilters(m,'oq'); wireSteps(m); $$('[data-rv]',m).forEach(x=> x.onclick = ()=> window.openReveal(x.dataset.rv));
 }
@@ -677,7 +677,7 @@ function viewBranding(m){
   <div class="map-tools"><div class="seg"><button data-t="design" class="${tab==='design'?'on':''}">Expo branding designs</button><button data-t="video" class="${tab==='video'?'on':''}">Brand videos</button></div></div>
   ${trackerFilters(m,'bq')}
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th>${steps.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th>Links & notes</th></tr></thead><tbody>
-  ${l.map(b=>{ const g = b[tab]||{}; return `<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div><div class="small muted">${b.hall==='Other'||!b.booths?'No stall · '+esc(b.kind||''):'Hall '+esc(b.hall)+' · '+esc(b.booths)}</div>${tierTag(b)}</td>${steps.map(([k,lab])=>stepCell(b,tab,k,lab,ed)).join('')}
+  ${l.map(b=>{ const g = b[tab]||{}; return `<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div><div class="small muted">${b.hall==='Other'||!b.booths?'No booth':'Hall '+esc(b.hall)+' · '+esc(b.booths)}</div>${tierTag(b)}</td>${steps.map(([k,lab])=>stepCell(b,tab,k,lab,ed)).join('')}
     <td style="min-width:220px">${linkFields.map(([k,lab])=> safeUrl(g[k]) ? `<a class="small" href="${esc(safeUrl(g[k]))}" target="_blank" rel="noopener">${lab}</a><br>` : (g[k]&&k==='postedLinks' ? g[k].split('\n').map(u=>safeUrl(u)?`<a class="small" href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/,'').slice(0,34))}</a>`:'').join('<br>')+'<br>' : '')).join('')}
       ${g.notes?`<div class="small muted">${esc(g.notes)}</div>`:''}${ed?`<button class="btn sm" data-lk="${esc(b.id)}">${icon('link')}Links & notes</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">No brands.</div></td></tr>'}
   </tbody></table></div>`;
