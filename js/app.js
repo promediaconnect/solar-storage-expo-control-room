@@ -262,6 +262,22 @@ function uploadModal(brandId, onDone){
     }});
 }
 // All documents + uploads, newest first. brandId optional.
+// Exhibitors with the same name (e.g. a second record made for extra booths) can be combined into one
+const dupsOf = b => b.id ? brands().filter(x=> x.id!==b.id && x.name.trim().toLowerCase()===String(b.name||'').trim().toLowerCase()) : [];
+async function mergeBrands(keep, dups){
+  for(const d of dups){
+    if(d.hall===keep.hall || !keep.hall) keep.booths = compactBooths([...parseBooths(keep.booths), ...parseBooths(d.booths)]);
+    else keep.notes = [keep.notes, `Also booths ${d.booths} in Hall ${d.hall}`].filter(Boolean).join('\n');
+    keep.hall ||= d.hall; keep.sqm = String(num(keep.sqm) + num(d.sqm) || keep.sqm || '');
+    for(const k of ['logo','company','contact','designation','phone','email','ntn','address','country']) if(!keep[k] && d[k]) keep[k] = d[k];
+    if(num(d.amount) && !num(keep.amount)) keep.amount = d.amount;
+    for(const kind of ['doc','file','bus','ooh','post']) for(const r of Store.all(kind).filter(r=> r.brandId===d.id || r.data?.brandId===d.id)){
+      if(r.brandId===d.id) r.brandId = keep.id; if(r.data?.brandId===d.id) r.data.brandId = keep.id; await Store.save(kind, r, true); }
+    if(d.logo) window.LogoLib?.add(d.logo, d.name);
+    await Store.remove('brand', d.id);
+  }
+  await Store.save('brand', keep, true);
+}
 // When a document is saved, copy what it says back onto the exhibitor so the lists stay current.
 // Money: the latest booth/sponsorship document sets the total; "received" only ever goes up.
 const MONEY_DOCS = rec => rec.type!=='invoice' || (rec.data?.layout||'booth')!=='items';
@@ -317,12 +333,13 @@ function brandModal(b, prefill){
       <label class="f">Brand name *<input name="name" value="${esc(b.name)}" required></label>
       <label class="f">Company (legal name, for documents)<input name="company" value="${esc(b.company)}" placeholder="e.g. DJDC Pakistan"></label>
     </div>
+    ${dupsOf(b).length && can('brand') ? `<div class="led-warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between">There ${dupsOf(b).length>1?'are':'is'} another “${esc(b.name)}” (${dupsOf(b).map(d=>'Hall '+esc(d.hall)+' · '+esc(d.booths||'no booths')).join('; ')}).<button type="button" class="btn sm" id="bmerge">Combine into this one</button></div>` : ''}
     <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
       <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm" id="llib">From library</button><button type="button" class="btn sm danger" id="lrm" title="Takes it off this exhibitor; it stays in the Logo Library">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
     <div class="sec-t">Booth</div>
     <div class="grid3">
       <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','Other / not on a plan']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
-      <label class="f">Booth numbers<input name="booths" value="${esc(b.booths)}" placeholder="e.g. 21-28 or 57, 58, 211-214"></label>
+      <label class="f">Booth numbers <span class="muted small">(several groups: separate with commas)</span><input name="booths" value="${esc(b.booths)}" placeholder="e.g. 25-36, 63-74, 1-2"></label>
       <label class="f">Area SQM (auto = booths × ${st.boothSqm})<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label>
     </div>
     <div id="bchk" class="small"></div>
@@ -368,6 +385,9 @@ function brandModal(b, prefill){
       };
       ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); upd();
       $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; window.LogoLib?.add(b.logo, f('name').value || file.name); });
+      $('#bmerge',el) && ($('#bmerge',el).onclick = async ()=>{ const ds = dupsOf(b);
+        if(!(await confirmBox(`Combine ${ds.length} duplicate “${b.name}” record${ds.length>1?'s':''} into this one? Booths, documents, files, logo and bookings move here and the duplicate is removed.`, 'Combine'))) return;
+        await mergeBrands(b, ds); close(); toast(`Combined into ${b.name}`); render(); });
       $('#llib',el) && ($('#llib',el).onclick = async ()=>{ const src = await window.LogoLib.pick({title:`Logo for ${f('name').value||'this exhibitor'}`, current:b.logo}); if(src){ b.logo = src; $('#lp',el).innerHTML = `<img src="${esc(src)}" alt="">`; } });
       $('#lrm',el) && ($('#lrm',el).onclick = ()=>{ b.logo=''; $('#lp',el).innerHTML='<span class="small muted">No logo</span>'; });
       el.querySelector('[data-x2]')?.addEventListener('click', close);
