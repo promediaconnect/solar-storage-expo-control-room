@@ -122,9 +122,16 @@ function start(){
 }
 // Side-panel groups: these pages sit under one heading that opens to show them all
 const NAV_GROUPS = [{id:'mkt', label:'Marketing & Reveals', ic:'star', items:['onboarding','reveal','logos','branding']}];
+const NAV_ORDER = ['dashboard','floor','exhibitors','sponsors','buses','ooh','gifting','documents','library','onboarding','reveal','logos','branding','social','team','settings'];
+const DOC_LINKS = [['invoice','Invoice'],['booking','Booking Form'],['contract','Contract'],['confirmation','Confirmation Letter']];
 function navHTML(nav){
   const link = n => `<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`, done = new Set(); let out = '';
+  nav = [...nav].sort((a,b)=> (NAV_ORDER.indexOf(a.id)+1||99) - (NAV_ORDER.indexOf(b.id)+1||99));
   for(const n of nav){
+    if(n.id==='documents'){   // Documents opens to show each document type, plus the library
+      const lib = nav.find(x=>x.id==='library'); if(lib) done.add('library');
+      out += `<div class="navg" data-g="docs"><button class="nav navh" type="button" aria-expanded="false">${icon('doc')}<span>Documents</span><span class="chev">▸</span></button><div class="navsub">${DOC_LINKS.map(([t,l])=>`<a class="nav" href="#documents" data-r="documents" data-doct="${t}">${l}</a>`).join('')}${lib?`<a class="nav" href="#library" data-r="library">${lib.label}</a>`:''}</div></div>`;
+      continue; }
     if(done.has(n.id)) continue;
     const g = NAV_GROUPS.find(g=>g.items.includes(n.id));
     if(!g){ out += link(n); continue; }
@@ -135,17 +142,19 @@ function navHTML(nav){
   return out;
 }
 function setGroup(el, open){ el.classList.toggle('open', open); el.querySelector('.navh').setAttribute('aria-expanded', open); }
+document.addEventListener('click', e=>{ const d = e.target.closest('.side a[data-doct]'); if(d){ state.docType = d.dataset.doct; state.docData = null; if(location.hash==='#documents'){ e.preventDefault(); go('documents'); } } });
 document.addEventListener('click', e=>{ const h = e.target.closest('.side .navh'); if(!h) return; const g = h.parentElement; setGroup(g, !g.classList.contains('open')); });
 function go(r){
   const me = Store.me; if(!me) return;
   const allowed = NAV.filter(n=>n.roles.includes(me.role)).map(n=>n.id);
   route = allowed.includes(r) ? r : allowed[0];
-  $$('.side a.nav').forEach(a=>a.classList.toggle('on', a.dataset.r===route));
+  $$('.side a.nav').forEach(a=>a.classList.toggle('on', a.dataset.r===route && (!a.dataset.doct || a.dataset.doct===state.docType)));
   $$('.side .navg').forEach(g=>{ const has = !!g.querySelector(`a[data-r="${route}"]`); g.classList.toggle('has', has); if(has) setGroup(g, true); });
   $('#side')?.classList.remove('open');
   render();
 }
 function render(){
+  document.querySelectorAll('.side a[data-doct]').forEach(x=> x.classList.toggle('on', route==='documents' && x.dataset.doct===state.docType));
   HallMap.applyBoothNums(S().boothNums, S().hallLayout);
   const m = $('#main'); if(!m) return;
   const keepScroll = window.scrollY;
