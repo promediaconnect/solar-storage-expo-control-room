@@ -113,7 +113,7 @@ const Store = {
     const recs = [];
     for(const [hall,name,booths,extra] of (window.SEED_BRANDS||[])){
       if(have.has(hall+'|'+name.toLowerCase())) continue;
-      const b = Store.newBrand({name, hall, booths, status:'Booked', labelBold:(window.SEED_BOLD||[]).includes(name), labelCaps:(window.SEED_CAPS||[]).includes(name), ...(extra||{})});
+      const b = Store.newBrand({name, hall, booths, status:'Proposed', labelBold:(window.SEED_BOLD||[]).includes(name), labelCaps:(window.SEED_CAPS||[]).includes(name), ...(extra||{})});
       b.createdAt = b.updatedAt = now; b.updatedBy = me?.name || '';
       recs.push({id:b.id, kind:'brand', data:b});
     }
@@ -126,7 +126,7 @@ const Store = {
   },
 
   newBrand(p={}){
-    return Object.assign({id:uid(), name:'', company:'', kind:'Exhibitor', hall:'1', booths:'', sqm:'', sponsor:'None', status:'Booked',
+    return Object.assign({id:uid(), name:'', company:'', kind:'Exhibitor', hall:'1', booths:'', sqm:'', sponsor:'None', status:'Proposed',
       contact:'', designation:'', phone:'', email:'', address:'', ntn:'', country:'Pakistan', currency:'PKR', amount:'', received:'',
       logo:'', notes:'',
       pipe:{whatsapp:{}, exhibitorPost:{}, finalReveal:{}, brandVideo:{}},

@@ -29,7 +29,9 @@ const PIPE = [['whatsapp','WhatsApp group'],['exhibitorPost','Exhibitor / logo p
 const DESIGN = [['brief','Logo / artwork received'],['designed','Design made'],['approved','Approved by brand'],['printed','Printed'],['installed','Installed at expo']];
 const VIDEO = [['raw','Raw footage received'],['edited','Edited'],['approved','Approved'],['posted','Posted']];
 const SPONSORS = ['Title','Platinum','Diamond','Gold','Silver'];
-const STATUSES = ['Lead','Booked','Confirmed','Cancelled'];
+// Proposed = invoice / proposal sent; Confirmed = set by hand once payment is done
+const STATUSES = ['Proposed','Confirmed','Cancelled'];
+const statusOf = b => b.status==='Confirmed' || b.status==='Cancelled' ? b.status : 'Proposed';
 const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','WhatsApp'];
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
@@ -290,9 +292,7 @@ async function syncBrandFromDoc(rec){
   if(d.sponsor && d.sponsor!=='None' && SPONSORS.includes(d.sponsor)) set('sponsor', d.sponsor, 'sponsorship');
   if(MONEY_DOCS(rec) && num(d.amount)>0){ set('amount', String(num(d.amount)), 'amount'); if(d.currency) set('currency', d.currency, 'currency'); }
   if(num(d.received) > num(b.received)) set('received', String(num(d.received)), 'received');
-  const rank = {'':0, Lead:0, Booked:1, Confirmed:2, Cancelled:-1};
-  const want = rec.type==='confirmation' || (num(b.received)>0) ? 'Confirmed' : 'Booked';
-  if((rank[b.status||'']??0) >= 0 && (rank[b.status||'']??0) < rank[want]) set('status', want, 'status '+want);
+  if(!b.status || b.status==='Lead' || b.status==='Booked') set('status', 'Proposed', 'status Proposed');   // Confirmed is only ever set by hand
   if(ch.length){ b.updatedAt = new Date().toISOString(); await Store.save('brand', b, true); }
   return ch;
 }
@@ -346,7 +346,7 @@ function brandModal(b, prefill){
     <div class="row"><span class="small muted">Name on the map:</span><label class="chk"><input type="checkbox" name="labelBold" ${b.labelBold?'checked':''}>Bold</label><label class="chk"><input type="checkbox" name="labelCaps" ${b.labelCaps?'checked':''}>CAPITALS</label></div>
     <div class="grid3">
       <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
-      <label class="f">Booking status<select name="status">${opt(STATUSES, b.status)}</select></label>
+      <label class="f">Status <span class="muted small">(Confirmed = payment done)</span><select name="status">${opt(STATUSES, statusOf(b))}</select></label>
       <label class="f">Type<select name="kind">${opt(['Exhibitor','Sponsor (no stall)','Branding partner','Feature'], b.kind||'Exhibitor')}</select></label>
     </div>
     <div class="sec-t">Company & contact</div>
@@ -553,12 +553,12 @@ async function mapPDF(halls, hl=[]){
 function filtered(){
   const f = state.filt, q = f.q.toLowerCase(), all = brands();
   let l = all.filter(b=>{
-    if(f.hall && b.hall!==f.hall) return false;
-    if(f.sponsor==='any' ? !(b.sponsor&&b.sponsor!=='None') : f.sponsor && (b.sponsor||'None')!==f.sponsor) return false;
-    if(f.status && b.status!==f.status) return false;
-    if(f.map){ const on = HallMap.boothCheck(b, all).onMap; if(f.map==='on'&&!on || f.map==='off'&&on) return false; }
     const hasBooth = b.hall!=='Other' && parseBooths(b.booths).length>0;
-    if(f.show==='booth' && !hasBooth || f.show==='nobooth' && hasBooth || f.show==='sponsors' && !(b.sponsor && b.sponsor!=='None')) return false;
+    if(f.hall==='none' ? hasBooth : f.hall && b.hall!==f.hall) return false;
+    if(f.sponsor==='any' ? !(b.sponsor&&b.sponsor!=='None') : f.sponsor && (b.sponsor||'None')!==f.sponsor) return false;
+    if(f.status && statusOf(b)!==f.status) return false;
+    if(f.map==='on' && !hasBooth || f.map==='off' && hasBooth) return false;
+
     if(q && !(`${b.name} ${b.company} ${b.booths} ${b.contact} ${b.phone} ${b.email}`.toLowerCase().includes(q))) return false;
     return true;
   });
@@ -572,21 +572,19 @@ function viewExhibitors(m){
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
   const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
   m.innerHTML = topbar('Exhibitors & Booths', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
-  <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['','All brands'],['booth','With booth (on floor plan)'],['nobooth','No booth'],['sponsors','Sponsors (with or without booth)']].map(([k,lab])=>{
-      const n = all.filter(b=>{ const hb = b.hall!=='Other' && parseBooths(b.booths).length>0; return !k || (k==='booth'&&hb) || (k==='nobooth'&&!hb) || (k==='sponsors'&&b.sponsor&&b.sponsor!=='None'); }).length;
-      return `<button class="chipbtn ${(f.show||'')===k?'on':''}" data-show="${k}">${lab} (${n})</button>`; }).join('')}</div>
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
-    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3']],f.hall,'All halls')}
-    ${sel('fs',[['any','Any sponsor'],...SPONSORS.map(s=>[s,s]),['None','Not a sponsor']],f.sponsor,'Sponsorship: all')}
-    ${sel('fst',STATUSES.map(s=>[s,s]),f.status,'All statuses')}
+    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
+    ${sel('fs',[['any','All sponsors'],...SPONSORS.map(s=>[s,s])],f.sponsor,'All')}
+    ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'All')}
+    ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'<span class="muted">—</span>':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="tag nobooth">No booth</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
-    <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>
+    <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
     <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
@@ -594,12 +592,11 @@ function viewExhibitors(m){
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
   $('#q',m).oninput = e => { f.q = e.target.value; rer(); };
-  [['fh','hall'],['fs','sponsor'],['fst','status']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
-  $$('[data-show]',m).forEach(b=> b.onclick = ()=>{ f.show = b.dataset.show; if(f.show==='nobooth') f.hall = ''; render(); });
+  [['fh','hall'],['fs','sponsor'],['fm','map'],['fst','status']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
   $$('th.sort',m).forEach(t=> t.onclick = ()=>{ const k=t.dataset.k; state.sort = {k, d: state.sort.k===k ? -state.sort.d : 1}; render(); });
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> brandModal());
-  const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:b.status, Type:b.kind,
+  const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:statusOf(b), Type:b.kind,
     'Contact person':b.contact, Designation:b.designation, Phone:b.phone, Email:b.email, NTN:b.ntn, Address:b.address, ...(fin()?{Currency:b.currency, Amount:num(b.amount)||'', Received:num(b.received)||'', Balance:b.amount?num(b.amount)-num(b.received):''}:{}),
     ...Object.fromEntries(PIPE.map(([k,l])=>[l, b.pipe?.[k]?.done?'Done':''])), 'Design made':b.design?.designed?.done?'Done':'', 'Video edited':b.video?.edited?.done?'Done':'', 'On plan':HallMap.boothCheck(b,brands()).onMap?'Yes':'No', Notes:b.notes}));
   $('#xls',m).onclick = async ()=>{ const ws = XLSX.utils.json_to_sheet(rows()); ws['!cols']=[{wch:26},{wch:26},{wch:6},{wch:18}]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Exhibitors');
@@ -613,7 +610,7 @@ function viewSponsors(m){
   m.innerHTML = topbar('Sponsors') + SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t);
     return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${fin()&&st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
     ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th>${fin()?'<th class="num">Amount</th><th class="num">Balance</th>':''}<th>Design</th><th>Video</th></tr></thead><tbody>
-    ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${esc(b.status)}">${esc(b.status)}</span></td>${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td>`:''}<td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
+    ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td>`:''}<td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">No '+t+' sponsor yet. Open a brand and set its sponsorship.</div>'}</div>`; }).join('');
   wireTop(m);
   $$('tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));

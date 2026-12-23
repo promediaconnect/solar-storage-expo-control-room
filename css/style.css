@@ -256,3 +256,4 @@ button.lcard:hover,.lcard.on{border-color:#2f8a3e;box-shadow:0 0 0 3px #2f8a3e22
 .lname{font-weight:600;font-size:13px;word-break:break-word}
 .chipbtn{border:1.5px solid #dfe5d8;background:#fff;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}.chipbtn.on{background:#1f6b34;color:#fff;border-color:#1f6b34}
 .tag.nobooth{background:#f1f3f5;color:#5b6570;border:1px solid #dde2e6}
+.tag.st-Proposed{background:#fff4cc;color:#7a5b00}
