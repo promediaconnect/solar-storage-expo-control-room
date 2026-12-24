@@ -59,6 +59,19 @@ async function withSession(op){
   }
   if(error) throw error;
 }
+// ---- history in demo mode (live: the database writes it, see supabase/history.sql)
+const flat = (d, p='', out={}) => { for(const [k,v] of Object.entries(d||{})){ if(!p && ['id','updatedAt','updatedBy','createdAt','seeded'].includes(k)) continue; const key = p+k; if(v && typeof v==='object' && !Array.isArray(v)) flat(v, key+'.', out); else { const s = v==null?'':Array.isArray(v)?JSON.stringify(v):String(v); if(s) out[key] = s.startsWith('data:')?'[image]':s.slice(0,160); } } return out; };
+let snap = {};
+const snapAll = () => { snap = {}; if(!LIVE) for(const r of Object.values(mem.records)) snap[r.id] = {kind:r.kind, f:flat(r.data)}; };
+function demoLog(id, kind, data){
+  const a = snap[id]?.f, b = data ? flat(data) : null, ch = {}; for(const k of new Set([...Object.keys(a||{}), ...Object.keys(b||{})])) if((a||{})[k]!==(b||{})[k]) ch[k] = [a?.[k]??null, b?.[k]??null];
+  if(b) snap[id] = {kind, f:b}; else delete snap[id];
+  if(kind==='settings') ['invoiceNext','contractNext','usdRateDate'].forEach(k=>delete ch[k]);
+  if(!Object.keys(ch).length) return; const d = b||a||{};
+  (mem.hist ||= []).push({id:Date.now()+Math.random(), at:new Date().toISOString(), record_id:id, kind, action:!a?'added':b?'changed':'deleted', who:me?.name||'', changes:ch,
+    name: kind==='settings'?'Settings':kind==='doc'?`${d.type} ${d['data.number']||''} · ${d['data.brandName']||d['data.company']||''}`:(d.name||d.title||d.clientName||mem.records[d.brandId]?.data.name||d.code||d.location||'')});
+  if(mem.hist.length>1000) mem.hist.splice(0, mem.hist.length-1000);
+}
 const Store = {
   LIVE, ROLES, uid,
   get me(){ return me; },
@@ -103,6 +116,7 @@ const Store = {
         emit();
       }).subscribe();
     }
+    snapAll();
     if(!mem.records.settings){ mem.records.settings = {id:'settings',kind:'settings',data:{...DEFAULT_SETTINGS}}; if(me.role==='admin' || !LIVE) await Store._put(mem.records.settings); }
     const s = Store.settings();
     if(!s.seeded && (me.role==='admin' || !LIVE)) await Store.seed();
@@ -122,7 +136,7 @@ const Store = {
       if(LIVE){ const { error } = await sb.from('records').upsert(recs.map(r=>({...r, updated_at:now, updated_by:me?.id}))); if(error) throw error; }
       recs.forEach(r=> mem.records[r.id] = r); if(!LIVE) lsSave();
     }
-    await Store.saveSettings({seeded:true});
+    snapAll(); await Store.saveSettings({seeded:true});
     emit(); return recs.length;
   },
 
@@ -192,6 +206,19 @@ const Store = {
   all(kind){ return Object.values(mem.records).filter(r=>r.kind===kind).map(r=>r.data); },
   get(kind,id){ const r = mem.records[id]; return r && r.kind===kind ? r.data : null; },
   settings(){ return {...DEFAULT_SETTINGS, ...(mem.records.settings?.data||{})}; },
+  async history({q='', kind='', who='', action='', days='', offset=0, limit=100}={}){
+    const since = days ? (d=>{ d.setHours(0,0,0,0); d.setDate(d.getDate()-(+days-1)); return d.toISOString(); })(new Date()) : '';
+    if(!LIVE){ const s = q.toLowerCase().trim(); return [...(mem.hist||[])].reverse().filter(h=>(!kind||h.kind===kind)&&(!who||h.who===who)&&(!action||h.action===action)&&(!since||h.at>=since)&&(!s||`${h.name} ${h.who}`.toLowerCase().includes(s))).slice(offset, offset+limit); }
+    let r = sb.from('history').select('*').order('at',{ascending:false}).order('id',{ascending:false}).range(offset, offset+limit-1);
+    if(kind) r = r.eq('kind',kind); if(who) r = r.eq('who',who); if(action) r = r.eq('action',action); if(since) r = r.gte('at',since);
+    const s = q.replace(/[%,()"\\*]/g,' ').trim(); if(s) r = r.or(`name.ilike.%${s}%,who.ilike.%${s}%`);
+    const { data, error } = await r; if(error) throw error; return data;
+  },
+  async historyPeople(){
+    if(!LIVE) return [...new Set((mem.hist||[]).map(h=>h.who).filter(Boolean))].sort();
+    const { data, error } = await sb.from('history').select('who').not('who','is',null).order('at',{ascending:false}).limit(1000); if(error) throw error;
+    return [...new Set(data.map(x=>x.who))].sort();
+  },
   async saveSettings(patch){
     const rec = {id:'settings', kind:'settings', data:{...Store.settings(), ...patch}};
     mem.records.settings = rec; await Store._put(rec); emit();
@@ -208,14 +235,14 @@ const Store = {
     if(LIVE){
       try{ await withSession(()=> sb.from('records').delete().eq('id', id)); }
       catch(error){ if(old) mem.records[id] = old; emit(); window.UI && UI.toast('Delete failed: '+error.message); throw error; }
-    } else lsSave();
+    } else { if(old) demoLog(id, kind, null); lsSave(); }
     emit();
   },
   async _put(rec){
     if(LIVE){
       try{ await withSession(()=> sb.from('records').upsert({id:rec.id, kind:rec.kind, data:rec.data, updated_at:new Date().toISOString(), updated_by:me?.id})); }
       catch(error){ console.error(error); window.UI && UI.toast('Save failed: '+error.message); throw error; }
-    } else lsSave();
+    } else { demoLog(rec.id, rec.kind, rec.data); lsSave(); }
   },
 
   // ---------- backup ----------

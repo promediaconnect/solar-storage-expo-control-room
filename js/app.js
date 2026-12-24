@@ -142,7 +142,7 @@ function start(){
 }
 // Side-panel groups: these pages sit under one heading that opens to show them all
 const NAV_GROUPS = [{id:'mkt', label:'Marketing & Reveals', ic:'mega', items:['onboarding','reveal','logos','branding']}];
-const NAV_ORDER = ['dashboard','floor','exhibitors','sponsors','buses','ooh','gifting','documents','library','onboarding','reveal','logos','branding','social','team','settings'];
+const NAV_ORDER = ['dashboard','floor','exhibitors','sponsors','buses','ooh','gifting','documents','library','onboarding','reveal','logos','branding','social','history','team','settings'];
 const DOC_LINKS = [['invoice','Invoice'],['booking','Booking Form'],['contract','Contract'],['confirmation','Confirmation Letter']];
 function navHTML(nav){
   const link = n => `<a class="nav" href="#${n.id}" data-r="${n.id}">${icon(n.ic)}${n.label}</a>`, done = new Set(); let out = '';
@@ -194,38 +194,54 @@ function viewDashboard(m){
   const days = Math.ceil((UI.parseDate(st.eventStart) - UI.parseDate(today()))/864e5);
   const halls = HallMap.HALLS.map(h=>{ const occ = HallMap.occupancy(all,h), total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length; return {h,total,used,n:all.filter(b=>b.hall===h&&isExhibitor(b)).length}; });
   const posts = Store.all('post').filter(p=>p.date>=today()).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))).slice(0,6);
-  const recent = [...all, ...Store.all('doc'), ...Store.all('post')].filter(x=>x.updatedAt).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,7);
   const stepCount = (grp, k) => ex.filter(b=>b[grp]?.[k]?.done).length;
+  const recent = window.HistoryLog?.allowed() ? null : [...all, ...Store.all('doc'), ...Store.all('post')].filter(x=>x.updatedAt).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,6);
+  // things that need someone: each line opens the list of brands behind it
+  const inv = new Set(Store.all('doc').filter(d=>d.type==='invoice').map(d=>d.brandId)), bal = b => num(b.amount)-num(b.received), stand = ex.filter(b=>typeOf(b)!=='Feature');
+  const todo = [
+    ['red','Two brands on the same booth','Fix the booth numbers', ex.filter(b=>HallMap.boothCheck(b,all).clash.length)],
+    ['red','Received more than the amount','Check the payment', ex.filter(b=>num(b.amount)>0 && bal(b)<0)],
+    ['amber','Confirmed, but money still due','Collect the balance', ex.filter(b=>statusOf(b)==='Confirmed' && bal(b)>0)],
+    ['amber','No amount written','Add the price', stand.filter(b=>!num(b.amount))],
+    ['amber','No invoice made','Make the invoice', stand.filter(b=>!inv.has(b.id))],
+    ['grey','No contact person or phone','Add contact details', stand.filter(b=>!b.contact && !b.phone && !b.email)],
+    ['grey','No logo','Upload the logo', stand.filter(b=>!b.logo)]
+  ].filter(x=>x[3].length);
+  const inUsd = b => b.currency==='USD' ? 1 : 1/usdRate(), due = ex.filter(b=>bal(b)>0).sort((a,b)=>bal(b)*inUsd(b)-bal(a)*inUsd(a)).slice(0,6), dueMax = due.length ? bal(due[0])*inUsd(due[0]) : 1;
+  const extra = [['Buses','buses','bus','bus'],['Billboards','ooh','ooh','board'],['Gifting','gifting','gift','gift']].map(([l,h,k,ic])=>({l,h,ic,...sum2(Store.all(k), r=>num(r.amount))}));
+  const steps = [...PIPE.map(([k,l])=>[l,stepCount('pipe',k)]), ['Expo branding design made',stepCount('design','designed')], ['Brand video edited',stepCount('video','edited')]];
+  const nSp = ex.filter(isSponsor).length;
   m.innerHTML = topbar('Dashboard') + `
-  <div class="dtop">
-    <div class="kpi hero"><div class="l">Expo opens in</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">${esc(st.eventDates)}</div></div>
-    <a class="kpi" href="#exhibitors"><div class="l">Brands</div><div class="v">${ex.length}</div><div class="s">${ex.filter(b=>typeOf(b)==='Exhibitor').length} exhibitors · ${ex.filter(isSponsor).length} sponsors</div></a>
-    <a class="kpi" href="#floor"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on the plans · ${sqm.toLocaleString()} SQM</div></a>
-    <div class="kpi dpay"><div class="l">Total value · booths & sponsorship</div>
-      <div class="tot2"><b>${money(T.pkr)}</b><b>${money(T.usd,'USD')}</b></div>
-      <div class="bar"><i style="width:${Math.min(100,pct)}%"></i></div>
-      <div class="dpay-r"><div><span>Received (${pct}%)</span><b>${money(C.pkr)}</b><small>${money(C.usd,'USD')}</small></div><div class="due"><span>Still to collect</span><b>${money(T.pkr-C.pkr)}</b><small>${money(T.usd-C.usd,'USD')}</small></div></div>
-      <div class="s">${T.u?`Booked as ${money(T.p)} + ${money(T.u,'USD')}. `:''}1 USD = ${usdRate()} PKR (${esc(fmtShort(st.usdRateDate))})${can('settings')||Store.me.role==='admin'?' · <button class="lnk in" id="rate">Change rate</button>':''}</div></div>
-  </div>
-  <div class="dash-grid"><div>
-    <div class="panel"><div class="panel-h"><h2>Hall occupancy</h2><a class="btn sm" href="#floor">${icon('map')}Open plans</a></div>
-      ${halls.map(x=>`<div class="hallrow"><b>Hall ${x.h}</b><div class="bar"><i style="width:${x.total?Math.round(x.used/x.total*100):0}%"></i></div><span><b>${x.total?Math.round(x.used/x.total*100):0}%</b> ${x.used} of ${x.total} booths · ${x.n} brands</span></div>`).join('')}
-      <div class="hallrow"><b>Other</b><div class="small muted">Booths not on a plan yet</div><span>${all.filter(b=>isExhibitor(b) && !HallMap.boothCheck(b,all).onMap).length} brands</span></div>
-    </div>
-    <div class="panel"><div class="panel-h"><h2>Onboarding & content progress</h2><a class="btn sm" href="#onboarding">Open tracker</a></div>
-      ${[...PIPE.map(([k,l])=>[l,stepCount('pipe',k)]), ['Expo branding design made',stepCount('design','designed')], ['Brand video edited',stepCount('video','edited')]].map(([l,c])=>`<div class="hallrow" style="grid-template-columns:190px minmax(0,1fr) 70px"><b style="font-family:Inter;font-weight:500;font-size:13.5px">${l}</b><div class="bar"><i style="width:${ex.length?Math.round(c/ex.length*100):0}%"></i></div><span>${c}/${ex.length}</span></div>`).join('')}
-    </div>
-    <div class="panel"><div class="panel-h"><h2>Sponsors</h2><a class="btn sm" href="#sponsors">All sponsors</a></div>
-      ${SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t && b.status!=='Cancelled'); return `<div class="row" style="padding:6px 0;border-bottom:1px solid #eef1ea"><span class="tag ${t}" style="width:82px;text-align:center">${t}</span>${l.length?l.map(b=>`<span class="spchip">${logoHTML(b)}${esc(b.name)}</span>`).join(''):'<span class="muted small">None yet</span>'}</div>`; }).join('')}
-    </div>
-  </div><div>
-    <div class="panel"><div class="panel-h"><h2>Coming up on social</h2><a class="btn sm" href="#social">Calendar</a></div>
-      ${posts.length ? posts.map(p=>`<div class="row" style="padding:7px 0;border-bottom:1px solid #eef1ea"><b style="width:56px">${esc(fmtShort(p.date))}</b><span style="flex:1">${esc(p.title||p.category||'Post')}${p.brandId&&Store.get('brand',p.brandId)?' · <span class="muted">'+esc(Store.get('brand',p.brandId).name)+'</span>':''}</span><span class="tag ${esc(p.status)}">${esc(p.status)}</span></div>`).join('') : '<div class="empty">Nothing scheduled yet.</div>'}
-    </div>
-    <div class="panel"><h2 style="margin-bottom:10px">Recent activity</h2>
-      ${recent.map(x=>`<div class="small" style="padding:6px 0;border-bottom:1px solid #eef1ea"><b>${esc(x.name||x.title||(x.type?Docs.TYPES[x.type]?.label+' '+(x.data?.number||''):'')||'Item')}</b> <span class="muted">updated ${esc(new Date(x.updatedAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}${x.updatedBy?' by '+esc(x.updatedBy):''}</span></div>`).join('') || '<div class="empty">No activity yet.</div>'}
-    </div>
-  </div></div>`;
+  <section class="dhero"><div class="dh-c"><strong>${days>0?days:days===0?'Today':'Done'}</strong><span>${days>0?`day${days===1?'':'s'} to go`:days===0?'is the first day':'the expo is over'}<small>${esc(st.eventDates)} · ${esc(st.venue)}</small></span></div>
+    <a href="#exhibitors"><b>${ex.length}</b>brands</a><a href="#sponsors"><b>${nSp}</b>sponsors</a><a href="#floor"><b>${booked}</b>booths booked</a><a href="#floor"><b>${halls.reduce((s,x)=>s+x.total-x.used,0)}</b>booths free</a></section>
+  <div class="dg">
+    <section class="panel d-money"><div class="panel-h"><h2>Money</h2><a class="more" href="#exhibitors">See brands ${icon('right')}</a></div>
+      <p class="dl">Total value of booths and sponsorship</p>
+      <div class="tot2"><b>${money(T.pkr)}</b><b class="alt">${money(T.usd,'USD')}</b></div>
+      <div class="mbar" role="img" aria-label="${pct}% received"><i style="width:${Math.min(100,pct)}%"></i></div>
+      <div class="dpay-r"><div><span><i class="key in"></i>Received (${pct}%)</span><b>${money(C.pkr)}</b><small>${money(C.usd,'USD')}</small></div><div class="due"><span><i class="key"></i>Still to collect</span><b>${money(T.pkr-C.pkr)}</b><small>${money(T.usd-C.usd,'USD')}</small></div></div>
+      <p class="dl" style="margin-top:16px">Booked separately</p><div class="dx">${extra.map(x=>`<a href="#${x.h}">${icon(x.ic)}<span>${x.l}<b>${money(x.pkr)}</b><small>${money(x.usd,'USD')}</small></span></a>`).join('')}</div>
+      <p class="small muted" style="margin:12px 0 0">1 USD = ${usdRate()} PKR (${esc(fmtShort(st.usdRateDate))})${Store.me.role==='admin'?' · <button class="lnk in" id="rate">Change rate</button>':''}</p></section>
+    <section class="panel"><div class="panel-h"><h2>Needs attention</h2></div>
+      ${todo.map(([c,l,h,li],i)=>`<button class="todo" data-todo="${i}"><em class="${c}">${li.length}</em><span><b>${l}</b><small>${h}</small></span>${icon('right')}</button>`).join('') || '<div class="empty">All good. Nothing is waiting.</div>'}</section>
+    <section class="panel"><div class="panel-h"><h2>Halls</h2><a class="more" href="#floor">Open floor plans ${icon('right')}</a></div>
+      <div class="dhalls">${halls.map(x=>{ const pc = x.total?Math.round(x.used/x.total*100):0; return `<button data-hall="${x.h}" title="Hall ${x.h}: ${x.used} of ${x.total} booths booked"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="v" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${pc} 100"/><text x="50" y="57">${pc}%</text></svg><b>Hall ${x.h}</b><span>${x.total-x.used} booths free</span><small>${x.used} of ${x.total} booked · ${x.n} brands</small></button>`; }).join('')}</div></section>
+    <section class="panel"><div class="panel-h"><h2>Biggest amounts to collect</h2></div>
+      ${due.map(b=>`<button class="duer" data-b="${esc(b.id)}"><span>${esc(b.name)}</span><b>${money(bal(b),b.currency)}</b><i><u style="width:${Math.max(2,bal(b)*inUsd(b)/dueMax*100)}%"></u></i></button>`).join('') || '<div class="empty">Nothing left to collect.</div>'}</section>
+    <section class="panel"><div class="panel-h"><h2>Marketing progress</h2><a class="more" href="#onboarding">Open tracker ${icon('right')}</a></div>
+      ${steps.map(([l,c])=>`<div class="stp"><span>${l}</span><b>${c}<small> of ${ex.length}</small></b><i><u style="width:${ex.length?c/ex.length*100:0}%"></u></i></div>`).join('')}</section>
+    <section class="panel"><div class="panel-h"><h2>Latest activity</h2>${recent?'':`<a class="more" href="#history">Full history ${icon('right')}</a>`}</div>
+      <div id="act">${recent?recent.map(x=>`<div class="act"><i class="hic changed">${icon('edit')}</i><div><b>${esc(x.name||x.title||(x.type?Docs.TYPES[x.type]?.label+' '+(x.data?.number||''):'')||'Item')}</b> updated${x.updatedBy?' by '+esc(x.updatedBy):''}</div><time>${esc(fmtShort(x.updatedAt.slice(0,10)))}</time></div>`).join(''):'<div class="empty">Loading…</div>'}</div></section>
+    <section class="panel d-wide"><div class="panel-h"><h2>Sponsors</h2><a class="more" href="#sponsors">All sponsors ${icon('right')}</a></div>
+      <div class="dsp">${SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t && b.status!=='Cancelled'); return l.length?`<div><span class="tag ${t}">${t}</span><p>${l.map(b=>`<button data-b="${esc(b.id)}" title="${esc(b.name)}">${b.logo?`<img src="${esc(b.logo)}" alt="${esc(b.name)}">`:esc(b.name)}</button>`).join('')}</p></div>`:''; }).join('') || '<div class="empty">No sponsors yet.</div>'}</div></section>
+    ${posts.length?`<section class="panel d-wide"><div class="panel-h"><h2>Coming up on social</h2><a class="more" href="#social">Calendar ${icon('right')}</a></div>${posts.map(p=>`<div class="act"><b style="width:60px">${esc(fmtShort(p.date))}</b><div>${esc(p.title||p.category||'Post')}${p.brandId&&Store.get('brand',p.brandId)?' · <span class="muted">'+esc(Store.get('brand',p.brandId).name)+'</span>':''}</div><span class="tag ${esc(p.status)}">${esc(p.status)}</span></div>`).join('')}</section>`:''}
+  </div>`;
+  if(!recent) window.HistoryLog.recent($('#act',m));
+  $$('[data-b]',m).forEach(x=> x.onclick = ()=> brandModal(Store.get('brand', x.dataset.b)));
+  $$('[data-hall]',m).forEach(x=> x.onclick = ()=>{ state.hall = x.dataset.hall; state.sel.clear(); location.hash = 'floor'; });
+  $$('[data-todo]',m).forEach(x=> x.onclick = ()=>{ const [,l,h,li] = todo[+x.dataset.todo];
+    modal({title:`${l} (${li.length})`, narrow:true, body:`<p class="small muted" style="margin:0">${h}: click a brand to open it.</p><div class="tlist">${[...li].sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<button data-tb="${esc(b.id)}">${logoHTML(b)}<span><b>${esc(b.name)}</b><small>${hasBooth(b)?`Hall ${esc(b.hall)} · ${esc(b.booths)}`:'No booth'}${bal(b)&&num(b.amount)?` · ${bal(b)>0?money(bal(b),b.currency)+' due':money(-bal(b),b.currency)+' extra'}`:''}</small></span></button>`).join('')}</div>`, foot:'',
+      onMount(el, close){ $$('[data-tb]',el).forEach(y=> y.onclick = ()=>{ close(); brandModal(Store.get('brand', y.dataset.tb)); }); }}); });
   $('#rate',m) && ($('#rate',m).onclick = rateModal);
   wireTop(m);
 }
@@ -1058,7 +1074,7 @@ function openInvoice(brandId, extra){
   state.docData = {...d, layout:'items', showReceived:false, showSponsor:false, ...extra};
   location.hash = 'documents'; if(route==='documents') render();
 }
-window.AppCtx = {typeOf, syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
+window.AppCtx = {typeOf, brandModal, syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)

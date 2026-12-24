@@ -25,6 +25,7 @@ Open `index.html` through any web server (or just deploy it, step 2). With no da
 ### Step 1 — Database + logins: Supabase (free)
 1. Go to **supabase.com** → sign up → **New project** (region: Singapore or Mumbai is closest to Pakistan). Save the database password somewhere.
 2. Left menu **SQL Editor** → **New query** → paste everything from `supabase/schema.sql` → **Run**.
+   Then do the same with `supabase/history.sql` (records the full history).
 3. Left menu **Authentication → Sign In / Providers → Email**: for an internal team tool, turn **“Confirm email” off** (so people can log in immediately).
 4. **Project Settings → API**: copy the **Project URL** and the **anon public** key into `js/config.js`:
    ```js
