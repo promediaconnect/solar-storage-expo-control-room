@@ -37,12 +37,13 @@ const billTag = b => !b ? '' : `<span class="tag ${b==='Paid'?'st-Confirmed':b.s
 const cur = r => A.curOf(r);
 // totals of a list of bookings, rupees and dollars kept apart: amount, received, balance
 const tot = (list, get) => A.sum2(list.map(r=>({currency:cur(r), a:get(r)})), x=>x.a);
-const show = t => t.p && t.u ? `${money(t.p)} + ${money(t.u,'USD')}` : t.u ? money(t.u,'USD') : t.p ? money(t.p) : '';
+const show = t => t.p && t.u ? money(t.pkr) : t.u ? money(t.u,'USD') : t.p ? money(t.p) : '';
 const A_ = r => num(r.amount), R_ = r => num(r.received), B_ = r => num(r.amount)-num(r.received);
 const moneyCells = list => { const a = tot(list,A_), r = tot(list,R_), b = tot(list,B_), has = a.pkr || r.pkr, neg = b.p<0 || b.u<0;
-  return `<td class="num">${show(a)}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
+  return `<td class="num">${show(a)}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u),pkr:Math.abs(b.pkr)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
 const MONEYH = '<th class="num">Amount</th><th class="num">Received</th><th class="num">Balance</th>';
-const moneyStats = list => [[show(tot(list,A_))||'0','amount'],[show(tot(list,R_))||'0','received'],[show(tot(list,B_))||'0','balance']];
+// page totals: one figure in rupees, the same value in dollars small under it
+const moneyStats = list => [['Amount',A_],['Received',R_],['Balance',B_]].map(([l,get])=>{ const t = tot(list,get); return [money(t.pkr), `${l} · ${money(t.usd,'USD')}`]; });
 // shares one received amount over several bookings: fills each one up, the last takes any extra
 const spread = (total, amounts) => { let left = total; return amounts.map((a,i)=>{ const x = i===amounts.length-1 ? left : Math.min(left, a||0); left -= x; return x; }); };
 // ---- the booking form: who, how many, who pays. Everything else sits closed under "More details".
