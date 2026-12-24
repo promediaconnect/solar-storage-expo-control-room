@@ -663,30 +663,48 @@ function viewExhibitors(m){
   const tabBtn = (c, lab, on) => `<button data-cat="${esc(c)}" class="${on?'on':''}" aria-pressed="${on}">${esc(lab)} <em>${cnt(c)}</em></button>`;
   const sel = (id, arr, v, lab) => `<select id="${id}"><option value="">${lab}</option>${arr.map(([a,b])=>`<option value="${a}" ${v===a?'selected':''}>${b}</option>`).join('')}</select>`;
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
-  const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
-  m.innerHTML = topbar('Exhibitors, Booths & Sponsors', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
-  <div class="cats">${tabBtn('','All',!f.cat)}${tabBtn('Exhibitor','Exhibitors',f.cat==='Exhibitor')}${tabBtn('sponsor','Sponsors',sp)}${tabBtn('Branding partner','Branding partners',f.cat==='Branding partner')}${tabBtn('Feature','Feature',f.cat==='Feature')}${custom.map(t=>tabBtn(t,t,f.cat===t)).join('')}${can('brand')?`<button class="add" id="addcat">${icon('plus')}Add other</button>`:''}</div>
-  ${sp?`<div class="cats sub">${tabBtn('sponsor','All sponsors',f.cat==='sponsor')}${tabBtn('Booth sponsor','Booth sponsors',f.cat==='Booth sponsor')}${tabBtn('Other sponsor','Other sponsors (no booth)',f.cat==='Other sponsor')}</div>`:''}
-  <div class="filters">
-    <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
+  const nf = [f.hall, f.sponsor, f.map, f.status].filter(Boolean).length, open = state.exOpen;
+  const none = `<tr><td colspan="14"><div class="empty">${f.cat && !cnt(f.cat) ? `Nothing here yet.${can('brand')?` Use “Add brand”, or open any brand and change its Type.${custom.includes(f.cat)?` <button class="lnk" id="rmcat" style="margin:8px auto 0">Remove this type</button>`:''}`:''}` : 'No brands match these filters.'}</div></td></tr>`;
+  const chip = (k, lab) => f[k] ? `<button class="fchip" data-clr="${k}" title="Remove this filter">${esc(lab)} <b>×</b></button>` : '';
+  const showType = !f.cat || sp;
+  m.innerHTML = topbar('Exhibitors, Booths & Sponsors', `<details class="menu"><summary class="btn">${icon('dl')}Download</summary><div><button id="xls">Excel file</button><button id="csv">CSV file</button></div></details>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  <div class="xtabs">${tabBtn('','All',!f.cat)}${tabBtn('Exhibitor','Exhibitors',f.cat==='Exhibitor')}${tabBtn('sponsor','Sponsors',sp)}${tabBtn('Branding partner','Branding partners',f.cat==='Branding partner')}${tabBtn('Feature','Feature',f.cat==='Feature')}${custom.map(t=>tabBtn(t,t,f.cat===t)).join('')}${can('brand')?`<button class="add" id="addcat" title="Add another type">${icon('plus')}Add other</button>`:''}</div>
+  <div class="xbar">
+    <input type="search" id="q" placeholder="Search brand, booth or contact" value="${esc(f.q)}">
+    ${sp?`<select id="fsp" aria-label="Kind of sponsor">${[['sponsor','All sponsors'],['Booth sponsor','Booth sponsors'],['Other sponsor','Other sponsors (no booth)']].map(([c,n])=>`<option value="${c}" ${f.cat===c?'selected':''}>${n} (${cnt(c)})</option>`).join('')}</select>`:''}
+    <button class="btn ${open?'on':''}" id="fbtn" aria-expanded="${!!open}">Filters${nf?` <em>${nf}</em>`:''}</button>
+    <span class="muted small">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths</span>
+  </div>
+  ${open?`<div class="xfil">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
     ${!f.cat||sp?sel('fs',SPONSORS.map(s=>[s,s+' sponsor']),f.sponsor,'All sponsor levels'):''}
     ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
     ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
-    <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
-  </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('type','Type')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
+    <label class="chk"><input type="checkbox" id="xfull" ${state.exFull?'checked':''}>Show all columns</label></div>`
+  : nf?`<div class="xchips">${chip('hall', f.hall==='none'?'Not in hall':'Hall '+f.hall)}${chip('sponsor', f.sponsor+' sponsor')}${chip('map', f.map==='on'?'In floor plan':'Not in floor plan')}${chip('status', f.status)}</div>`:''}
+  ${state.exFull ? `<div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('type','Type')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'<span class="muted">—</span>':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="tag nobooth">No booth</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
     <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td style="white-space:nowrap">${tierTag(b)}<div class="small muted">${esc(typeOf(b))}</div></td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
-    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">${f.cat && !cnt(f.cat) ? `Nothing here yet.${can('brand')?` Use “Add brand”, or open any brand and change its Type.${custom.includes(f.cat)?` <button class="lnk" id="rmcat" style="margin:8px auto 0">Remove this type</button>`:''}`:''}` : 'No brands match these filters.'}</div></td></tr>`}
-  </tbody></table></div>`;
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || none}
+  </tbody></table></div>` : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${th('name','Brand')}${th('hall','Booth')}${showType?th('type','Type'):''}${th('status','Status')}${fin()?th('amount','Amount','num')+th('balance','Balance','num'):''}</tr></thead><tbody>
+  ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received), n = boothCount(b); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
+    <td><div class="xb">${logoHTML(b)}<span class="bname">${esc(b.name)}</span></div></td>
+    <td>${n||b.booths?`${b.hall==='Other'?'':'Hall '+esc(b.hall)+' · '}${esc(b.booths)}<div class="small muted">${n} booth${n===1?'':'s'} · ${sqmOf(b)} SQM</div>`:'<span class="muted">No booth</span>'}${b.booths&&!c.onMap?' <span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
+    ${showType?`<td>${typeOf(b)==='Exhibitor'?'<span class="muted">Exhibitor</span>':`${esc(typeOf(b))} ${tierTag(b)}`}</td>`:''}
+    <td><span class="sdot ${statusOf(b)}">${statusOf(b)}</span></td>
+    ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?(bal>0?`<span style="color:var(--red)">${money(bal,b.currency)}</span>`:'<span style="color:var(--green)">Paid</span>'):''}</td>`:''}</tr>`; }).join('') || none}
+  </tbody></table></div>`}`;
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
   $('#q',m).oninput = e => { f.q = e.target.value; rer(); };
+  $('#fbtn',m).onclick = ()=>{ state.exOpen = !state.exOpen; render(); };
+  $('#fsp',m) && ($('#fsp',m).onchange = e=>{ f.cat = e.target.value; render(); });
+  $('#xfull',m) && ($('#xfull',m).onchange = e=>{ state.exFull = e.target.checked; render(); });
+  $$('[data-clr]',m).forEach(x=> x.onclick = ()=>{ f[x.dataset.clr] = ''; render(); });
   $$('[data-cat]',m).forEach(x=> x.onclick = ()=>{ f.cat = x.dataset.cat; f.sponsor = ''; render(); });
   $('#addcat',m) && ($('#addcat',m).onclick = ()=> UI.modal({title:'Add another type', narrow:true,
     body:`<label class="f">Name<input id="tn" maxlength="30" placeholder="e.g. Media partner, Knowledge partner"></label><p class="small muted" style="margin:0">It gets its own tab here and appears in the Type list of every brand.</p>`,
