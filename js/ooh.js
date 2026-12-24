@@ -32,46 +32,51 @@ const clientName = r => r.clientType==='other' ? (r.clientName||'') : (Store.get
 const S = () => A.S();
 const cols = k => (S()[k]||[]);
 const brandOptions = sel => A.brands().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${esc(b.id)}" ${sel===b.id?'selected':''}>${esc(b.name)}${b.sponsor&&b.sponsor!=='None'?' ('+esc(b.sponsor)+' sponsor)':''} · H${esc(b.hall)}</option>`).join('');
-const billTag = b => !b ? '' : `<span class="tag ${b==='Paid'?'st-Confirmed':b.startsWith('FOC')?'Planned':'Diamond'}">${esc(b)}</span>`;
+const BILL = {'Paid':'Client pays','FOC (free)':'Free','Included in sponsorship':'In sponsorship'};
+const billTag = b => !b ? '' : `<span class="tag ${b==='Paid'?'st-Confirmed':b.startsWith('FOC')?'Planned':'Diamond'}">${esc(BILL[b]||b)}</span>`;
+const cur = r => A.curOf(r), amt = r => num(r.amount) ? money(r.amount, cur(r)) : '';
+const both = list => { const t = A.sum2(list.map(r=>({currency:cur(r), a:num(r.amount)})), x=>x.a); return t; };
+const sumText = list => { const t = both(list); return t.p && t.u ? `${money(t.p)} + ${money(t.u,'USD')}` : t.u ? money(t.u,'USD') : t.p ? money(t.p) : ''; };
 const designTag = d => d ? `<span class="tag ${d==='Installed'||d==='Printed'?'st-Confirmed':d==='Removed'?'st-Lead':'st-Booked'}">${esc(d)}</span>` : '<span class="muted small">—</span>';
 
-// client + billing + design part of a booking form (shared by OOH and Buses)
-function bookingFields(r, withFree=true){
-  return `
-    <div class="sec-t">Booked by</div>
-    <div class="row"><label class="chk"><input type="radio" name="clientType" value="brand" ${r.clientType!=='other'?'checked':''}>Exhibitor / sponsor</label>
-      <label class="chk"><input type="radio" name="clientType" value="other" ${r.clientType==='other'?'checked':''}>Other client (not exhibiting)</label></div>
-    <div class="grid2">
-      <label class="f" data-ct="brand">Exhibitor / sponsor<select name="brandId"><option value="">${withFree?'— not booked yet —':'— choose —'}</option>${brandOptions(r.brandId)}</select></label>
-      <label class="f" data-ct="other">Client name<input name="clientName" value="${esc(r.clientName||'')}" placeholder="e.g. Huawei"></label>
-      <label class="f">Billing<select name="billing"><option value=""></option>${BILLING.map(b=>`<option ${r.billing===b?'selected':''}>${b}</option>`).join('')}</select></label>
-      <label class="f">Amount (PKR)<input name="amount" value="${esc(r.amount||'')}" inputmode="decimal" placeholder="leave empty if FOC"></label>
-      <label class="f">From<input type="date" name="from" value="${esc(r.from||'')}"></label>
-      <label class="f">To<input type="date" name="to" value="${esc(r.to||'')}"></label>
-    </div>
-    <div class="sec-t">Design & installation</div>
-    <div class="grid2">
-      <label class="f">Design status<input name="design" list="dl-design" value="${esc(r.design||'')}" placeholder="choose or type">${dl('dl-design', DESIGN)}</label>
-      <label class="f">Design file (Drive link)<input name="designLink" value="${esc(r.designLink||'')}" placeholder="https://"></label>
-      <label class="f" style="grid-column:1/3">Proof photos / posted links (one per line)<textarea name="proof" style="min-height:56px">${esc(r.proof||'')}</textarea></label>
-    </div>`;
-}
-function wireBookingFields(el){
-  const sync = () => { const v = el.querySelector('[name=clientType]:checked')?.value || 'brand';
-    $$('[data-ct]', el).forEach(x=> x.style.display = x.dataset.ct===v ? '' : 'none'); };
-  $$('[name=clientType]', el).forEach(r=> r.onchange = sync); sync();
+// ---- the booking form: who, how many, who pays. Everything else sits closed under "More details".
+const card = (title, inner) => `<section class="fc"><h3>${title}</h3>${inner}</section>`;
+const whoCard = (r, free) => card('Who is it for?', `<input id="who" list="dl-who" autocomplete="off" aria-label="Brand or client name" value="${esc(clientName(r))}" placeholder="${free?'Type the brand name, or leave empty if not booked yet':'Type the brand name'}"><datalist id="dl-who">${A.brands().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${esc(b.name)}">`).join('')}</datalist><div id="whoS" class="small" aria-live="polite"></div>`);
+const stepper = (name, v, label) => `<div class="stepper"><button type="button" data-step="-1" aria-label="Less">−</button><input name="${name}" value="${esc(v||'')}" inputmode="numeric" aria-label="${label}"><button type="button" data-step="1" aria-label="More">+</button></div>`;
+const payCard = (r, label='Amount') => card('Who pays?', `<input type="hidden" name="billing" value="${esc(r.billing||'Paid')}">
+  <div class="pick" role="group" aria-label="Who pays">${[['Paid','Client pays','Write the amount'],['FOC (free)','Free','We give it free'],['Included in sponsorship','In sponsorship','Part of the package']].map(([v,l,h])=>`<button type="button" data-bill="${v}"><b>${l}</b><span>${h}</span></button>`).join('')}</div>
+  <div class="amt" id="amtRow"><label class="f"><span id="amtL">${label}</span><input name="amount" value="${esc(r.amount||'')}" inputmode="decimal" placeholder="0"></label><label class="f">Currency<select name="currency">${['PKR','USD'].map(c=>`<option ${cur(r)===c?'selected':''}>${c}</option>`).join('')}</select></label></div><div id="amtS" class="small muted"></div>`);
+const moreCard = (r, top, key) => { const names = {route:'route', busNos:'bus numbers', type:'type', size:'size', from:'dates', design:'design', designLink:'design file', proof:'photos', notes:'notes', mapLink:'map', branding:'branding', specs:'specs', delivery:'delivery'};
+  const has = [...new Set(Object.keys(names).filter(k=>r[k]).map(k=>names[k]))];
+  return `<details class="fc more-d"><summary><h3>More details</h3><span>${has.length?'Filled: '+has.join(', '):'Optional'}</span></summary><div class="grid2">${top}
+    <label class="f">From<input type="date" name="from" value="${esc(r.from||'')}"></label><label class="f">To<input type="date" name="to" value="${esc(r.to||'')}"></label>
+    <label class="f">Design status<input name="design" list="dl-design" value="${esc(r.design||'')}" placeholder="choose or type">${dl('dl-design', DESIGN)}</label>
+    <label class="f">Design file (Drive link)<input name="designLink" value="${esc(r.designLink||'')}" placeholder="https://"></label>
+    ${cols(key).map(c=>`<label class="f">${esc(c)}<input name="x:${esc(c)}" value="${esc(r.extra?.[c]||'')}"></label>`).join('')}
+    <label class="f wide">Photos / posted links (one per line)<textarea name="proof" style="min-height:56px">${esc(r.proof||'')}</textarea></label>
+    <label class="f wide">Notes<textarea name="notes" style="min-height:56px">${esc(r.notes||'')}</textarea></label></div></details>`; };
+const findBrand = (name, r) => { const n = name.trim().toLowerCase(); if(!n) return null; const own = r?.brandId && Store.get('brand', r.brandId); if(own && own.name.toLowerCase()===n) return own; return A.brands().find(b=>b.name.trim().toLowerCase()===n) || null; };
+function wireForm(el, r, count){
+  el.querySelector('.modal-b').classList.add('cards');
+  const w = $('#who',el), bill = el.querySelector('[name=billing]'), a = el.querySelector('[name=amount]'), c = el.querySelector('[name=currency]');
+  const who = () => { const n = w.value.trim(), b = findBrand(n, r); $('#whoS',el).innerHTML = !n ? '' : b ? `<span class="okk">✓ ${esc(b.name)} is in your brand list${b.hall!=='Other'&&b.booths?` · Hall ${esc(b.hall)}, booth ${esc(b.booths)}`:''}</span>` : `<span class="muted">Not in your brand list. It will be saved as another client.</span>`; };
+  const pay = () => { $$('[data-bill]',el).forEach(x=>{ const on = x.dataset.bill===bill.value; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); $('#amtRow',el).hidden = bill.value.startsWith('FOC');
+    const n = count ? count() : 1; $('#amtS',el).textContent = n>1 && num(a.value) && !$('#amtRow',el).hidden ? `${money(num(a.value)/n, c.value)} for each one` : ''; };
+  if(w){ w.oninput = who; who(); }
+  $$('[data-bill]',el).forEach(x=> x.onclick = ()=>{ bill.value = x.dataset.bill; if(bill.value.startsWith('FOC')) a.value = ''; pay(); });
+  $$('[data-step]',el).forEach(x=> x.onclick = ()=>{ const i = x.parentElement.querySelector('input'); i.value = Math.max(1, (num(i.value)||0) + +x.dataset.step); i.dispatchEvent(new Event('input',{bubbles:true})); });
+  el.addEventListener('input', pay); el.addEventListener('change', pay); pay();
 }
 function readForm(el, r){
+  const w = $('#who',el);
+  if(w){ const n = w.value.trim(), b = findBrand(n, r); r.clientType = n && !b ? 'other' : 'brand'; r.brandId = b ? b.id : ''; r.clientName = n && !b ? n : ''; }
   $$('input[name],select[name],textarea[name]', el).forEach(i=>{
-    if(i.type==='radio'){ if(i.checked) r[i.name] = i.value; return; }
     if(i.name.startsWith('x:')){ (r.extra ||= {})[i.name.slice(2)] = i.value.trim(); return; }
     r[i.name] = i.value.trim();
   });
-  if(r.clientType!=='other') r.clientName = ''; else r.brandId = '';
   return r;
 }
-const extraFields = (key, r) => cols(key).length ? `<div class="sec-t">More details</div><div class="grid2">${cols(key).map(c=>`<label class="f">${esc(c)}<input name="x:${esc(c)}" value="${esc(r.extra?.[c]||'')}"></label>`).join('')}</div>` : '';
-
+const lock = el => { $$('input,select,textarea,.modal-b button', el).forEach(i=> i.disabled = true); };
 function columnsModal(key, title){
   let list = [...cols(key)];
   const draw = el => { $('#cl', el).innerHTML = list.length ? list.map((c,i)=>`<div class="row" style="padding:4px 0;border-bottom:1px solid #eef1ea"><span style="flex:1">${esc(c)}</span><button class="btn sm danger" data-rm="${i}">Remove</button></div>`).join('') : '<div class="muted small">No extra columns yet.</div>';
@@ -121,7 +126,7 @@ async function syncInvoice(rec, remove=false){
   const myBus = Store.all('bus').filter(r=>r.invoiceId===rec.id);
   for(const [i, info] of lines.entries()){ if(!info || info.kind!=='bus') continue;
     const r = myBus.find(x=>+x.invLine===i) || {id:Store.uid(), city:'Lahore'};
-    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount, invoiceId: rec.id, invLine: i, invoiceNo: no,
+    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount, currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no,
       type: r.type || (info.count ? '' : info.text), notes: r.notes || `From invoice ${no}`});
     await Store.save('bus', r, true); nb++;
   }
@@ -130,7 +135,7 @@ async function syncInvoice(rec, remove=false){
   const myOoh = Store.all('ooh').filter(r=>r.invoiceId===rec.id);
   for(const [i, info] of lines.entries()){ if(!info || info.kind!=='ooh') continue;
     const have = myOoh.filter(r=>+r.invLine===i), want = info.count || 1, per = info.amount ? String(Math.round(num(info.amount)/want)) : '';
-    const book = {...clientFor(info, rec), billing:'Paid', amount: per, invoiceId: rec.id, invLine: i, invoiceNo: no};
+    const book = {...clientFor(info, rec), billing:'Paid', amount: per, currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no};
     for(const r of have.slice(want)){ if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
     const keep = have.slice(0, want);
     for(const r of keep){ Object.assign(r, book); await Store.save('ooh', r, true); }
@@ -152,34 +157,32 @@ async function syncAll(){
 }
 
 // ================= OOH =================
-function siteModal(site){
-  const isNew = !site; const r = site ? structuredClone(site) : {id:Store.uid(), code:'', city:'Lahore', clientType:'brand'};
+const NOLOC = 'To be assigned', noLoc = r => !r.location || r.location===NOLOC;
+function siteModal(site, pre){
+  const isNew = !site; const r = site ? structuredClone(site) : {id:Store.uid(), code:'', city:'Lahore', clientType:'brand', ...(pre||{})};
   const ed = A.can('ooh');
-  modal({title: isNew ? 'Add OOH site' : (r.code ? r.code+' · ' : '')+(r.location||'Site'), body:`
-    <div class="sec-t">Site</div>
-    <div class="grid3">
-      <label class="f">Site code / no.<input name="code" value="${esc(r.code||'')}" placeholder="e.g. LHR-01"></label>
-      <label class="f">City<input name="city" list="dl-city" value="${esc(r.city||'')}">${dl('dl-city', used('ooh','city',DEF.city))}</label>
-      <label class="f">Type<input name="type" list="dl-type" value="${esc(r.type||'')}" placeholder="choose or type">${dl('dl-type', used('ooh','type',DEF.oohType))}</label>
-    </div>
-    <label class="f">Location / address<input name="location" value="${esc(r.location||'')}" placeholder="e.g. Main Boulevard Gulberg, near Liberty roundabout"></label>
-    <div class="grid3">
-      <label class="f">Size<input name="size" list="dl-size" value="${esc(r.size||'')}" placeholder="e.g. 20 x 10 ft">${dl('dl-size', used('ooh','size',DEF.oohSize))}</label>
-      <label class="f">Faces / sides<input name="faces" value="${esc(r.faces||'')}" inputmode="numeric" placeholder="1"></label>
-      <label class="f">Lighting<input name="light" list="dl-light" value="${esc(r.light||'')}">${dl('dl-light', used('ooh','light',DEF.oohLight))}</label>
-      <label class="f" style="grid-column:1/3">Google Maps link<input name="mapLink" value="${esc(r.mapLink||'')}" placeholder="https://maps.google.com/…"></label>
-      <label class="f">Site photo (link)<input name="photo" value="${esc(r.photo||'')}" placeholder="https://"></label>
-    </div>
-    ${extraFields('oohCols', r)}
-    ${bookingFields(r)}
-    <label class="f">Notes<textarea name="notes" style="min-height:56px">${esc(r.notes||'')}</textarea></label>`,
-    foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete site</button><button class="btn" id="free">Mark available</button>`}<button class="btn pri" id="ok">Save</button>` : '',
+  const lst = (n, l, opts, ph='') => `<label class="f">${l}<input name="${n}" list="dl-${n}" value="${esc(r[n]||'')}" placeholder="${ph}">${dl('dl-'+n, opts)}</label>`;
+  modal({title: isNew ? 'Add billboards' : `Billboard${clientName(r)?' · '+clientName(r):''}`, body:
+    whoCard(r, true) + (isNew ? card('How many billboards?', `${stepper('count','1','Number of billboards')}
+      <label class="f">Where are they? One location per line. Leave empty if not decided yet.<textarea id="locs" style="min-height:64px" placeholder="Mall Road near Charing Cross&#10;Canal Road near Thokar"></textarea></label>`)
+      : card('Where is it?', `<input name="location" aria-label="Location" value="${esc(noLoc(r)?'':r.location)}" placeholder="Not decided yet. Write the location here">`))
+    + payCard(r, isNew ? 'Total amount for all of them' : 'Amount for this billboard')
+    + moreCard(r, `${isNew?'':`<label class="f">Site code<input name="code" value="${esc(r.code||'')}"></label>`}${lst('city','City',used('ooh','city',DEF.city))}${lst('type','Type',used('ooh','type',DEF.oohType),'choose or type')}${lst('size','Size',used('ooh','size',DEF.oohSize),'e.g. 20 x 10 ft')}
+      ${lst('light','Lighting',used('ooh','light',DEF.oohLight))}<label class="f">Faces / sides<input name="faces" value="${esc(r.faces||'')}" inputmode="numeric" placeholder="1"></label>
+      <label class="f">Google Maps link<input name="mapLink" value="${esc(r.mapLink||'')}" placeholder="https://maps.google.com/…"></label><label class="f">Site photo (link)<input name="photo" value="${esc(r.photo||'')}" placeholder="https://"></label>`, 'oohCols'),
+    foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>${isBooked(r)?'<button class="btn" id="free">Remove client</button>':''}`}<button class="btn pri" id="ok">Save</button>` : '',
     onMount(el, close){
-      wireBookingFields(el);
-      if(!ed) $$('input,select,textarea', el).forEach(i=> i.disabled = true);
-      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.location && !r.code){ toast('Add a code or location'); return; } await Store.save('ooh', r); close(); toast('Site saved'); });
-      $('#free',el)?.addEventListener('click', async ()=>{ Object.assign(r, {brandId:'', clientName:'', clientType:'brand', billing:'', amount:'', from:'', to:'', design:''}); await Store.save('ooh', r); close(); toast('Site is available again'); });
-      $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this site from the list?')){ await Store.remove('ooh', r.id); close(); } });
+      const cnt = () => Math.max(1, Math.min(200, Math.round(num(el.querySelector('[name=count]')?.value)) || 1));
+      wireForm(el, r, isNew ? cnt : null); if(!ed) lock(el);
+      const lo = $('#locs',el); if(lo) lo.addEventListener('input', ()=>{ const n = lo.value.split('\n').filter(x=>x.trim()).length, i = el.querySelector('[name=count]'); if(n>num(i.value)) i.value = n; });
+      $('#ok',el)?.addEventListener('click', async e=>{ readForm(el, r); if(!isNew){ if(!r.location) r.location = NOLOC; await Store.save('ooh', r); close(); toast('Saved'); return; }
+        e.target.disabled = true; const n = cnt(), locs = lo.value.split('\n').map(x=>x.trim()).filter(Boolean), tot = num(r.amount), per = tot ? Math.floor(tot/n) : 0; delete r.count;
+        if(!isBooked(r) && !locs.length){ e.target.disabled = false; toast('Write who it is for, or at least one location'); return; }
+        const top = Math.max(0, ...Store.all('ooh').map(x=>+(String(x.code||'').match(/^SITE-(\d+)$/)||[])[1]||0));
+        for(let i=0;i<n;i++) await Store.save('ooh', {...structuredClone(r), id:Store.uid(), code:'SITE-'+String(top+i+1).padStart(3,'0'), location:locs[i]||NOLOC, amount: tot ? String(i ? per : tot-per*(n-1)) : '', billing:isBooked(r)?r.billing:''}, i<n-1);
+        close(); toast(`${n} billboard${n>1?'s':''} saved`); });
+      $('#free',el)?.addEventListener('click', async ()=>{ Object.assign(r, {brandId:'', clientName:'', clientType:'brand', billing:'', amount:'', from:'', to:'', design:''}); await Store.save('ooh', r); close(); toast('Client removed. The site is available again'); });
+      $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this billboard?')){ await Store.remove('ooh', r.id); close(); } });
     }});
 }
 const isBooked = r => !!(r.brandId || r.clientName);
@@ -233,101 +236,100 @@ function importModal(){
 }
 
 function viewOOH(m){
-  const st = A.state; const f = st.ooh ||= {q:'', status:'', type:'', city:'', client:'', sel:new Set()};
+  const st = A.state; const f = st.ooh ||= {q:'', status:'', type:'', city:'', client:'', sel:new Set()}, view = st.oohView || 'client';
   const all = Store.all('ooh').sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), undefined, {numeric:true}) || String(a.location||'').localeCompare(String(b.location||'')));
   const q = f.q.toLowerCase();
   const list = all.filter(r=> (!f.status || (f.status==='booked')===isBooked(r)) && (!f.type||r.type===f.type) && (!f.city||r.city===f.city)
     && (!f.client || (f.client==='__other' ? r.clientType==='other' && isBooked(r) : r.brandId===f.client))
     && (!q || `${r.code} ${r.location} ${r.city} ${r.type} ${r.size} ${clientName(r)} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const booked = all.filter(isBooked), foc = booked.filter(r=>(r.billing||'').startsWith('FOC'));
-  const value = booked.reduce((t,r)=>t+num(r.amount),0);
   const ed = A.can('ooh'), xc = cols('oohCols');
   // per-client summary
-  const byClient = {}; booked.forEach(r=>{ const k = r.clientType==='other' ? 'o:'+r.clientName : 'b:'+r.brandId; (byClient[k] ||= {name:clientName(r), brandId:r.brandId, sites:[], amount:0}); byClient[k].sites.push(r); byClient[k].amount += num(r.amount); });
+  const byClient = {}; booked.forEach(r=>{ const k = r.clientType==='other' ? 'o:'+r.clientName : 'b:'+r.brandId; (byClient[k] ||= {name:clientName(r), brandId:r.brandId, sites:[], amount:0, cur:cur(r)}); byClient[k].sites.push(r); byClient[k].amount += num(r.amount); });
   const clients = Object.values(byClient).sort((a,b)=>b.sites.length-a.sites.length);
-  m.innerHTML = A.topbar('OOH / Billboards', `${ed?`<button class="btn" id="cols">Columns</button><button class="btn" id="imp">${icon('up')}Import list</button><button class="btn" id="bulk">Add many</button><button class="btn" id="syncinv" title="Book sites for every OOH line on saved invoices">Update from invoices</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add site</button>`:''}`) + `
-  <div class="kpis">
-    <div class="kpi hero"><div class="l">Sites</div><div class="v">${all.length}</div><div class="s">${booked.length} booked · ${all.length-booked.length} available</div></div>
-    <div class="kpi"><div class="l">Booked sites</div><div class="v">${booked.length}</div><div class="s">${clients.length} client${clients.length===1?'':'s'}</div></div>
-    <div class="kpi"><div class="l">FOC (free)</div><div class="v">${foc.length}</div><div class="s">sites given free</div></div>
-    <div class="kpi"><div class="l">OOH value</div><div class="v">${money(value)}</div><div class="s">booked, paid sites</div></div>
-    <div class="kpi"><div class="l">Installed</div><div class="v">${booked.filter(r=>r.design==='Installed').length}</div><div class="s">of ${booked.length} booked</div></div>
-  </div>
-  <div class="filters">
-    <input type="search" id="q" placeholder="Search code, location, client…" value="${esc(f.q)}">
-    <select id="fs"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>Booked</option></select>
-    <select id="ft"><option value="">All types</option>${used('ooh','type').map(t=>`<option ${f.type===t?'selected':''}>${esc(t)}</option>`).join('')}</select>
-    <select id="fc"><option value="">All cities</option>${used('ooh','city').map(t=>`<option ${f.city===t?'selected':''}>${esc(t)}</option>`).join('')}</select>
-    <select id="fb"><option value="">All clients</option>${clients.filter(c=>c.brandId).map(c=>`<option value="${esc(c.brandId)}" ${f.client===c.brandId?'selected':''}>${esc(c.name)}</option>`).join('')}<option value="__other" ${f.client==='__other'?'selected':''}>Other clients</option></select>
-    <span class="muted small">${list.length} site${list.length===1?'':'s'}</span>
-  </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr>${ed?'<th><input type="checkbox" id="selall" aria-label="Select all"></th>':''}<th>Code</th><th>Location</th><th>City</th><th>Type</th><th>Size</th>${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th><th>Billing</th><th class="num">Amount</th><th>Dates</th><th>Design</th></tr></thead><tbody>
-  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer">${ed?`<td onclick="event.stopPropagation()"><input type="checkbox" data-sel="${esc(r.id)}" ${f.sel.has(r.id)?'checked':''}></td>`:''}
-    <td class="bname">${esc(r.code||'')}</td><td>${esc(r.location||'')}${safeUrl(r.mapLink)?` <a class="small" href="${esc(safeUrl(r.mapLink))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">map</a>`:''}</td><td>${esc(r.city||'')}</td><td>${esc(r.type||'')}</td><td style="white-space:nowrap">${esc(r.size||'')}</td>
-    ${xc.map(c=>`<td class="small">${esc(r.extra?.[c]||'')}</td>`).join('')}
-    <td>${isBooked(r)?`<span class="tag st-Booked">Booked</span> <b class="small">${esc(clientName(r))}</b>`:'<span class="tag st-Confirmed">Available</span>'}</td>
-    <td>${billTag(r.billing)}</td><td class="num">${r.amount?money(r.amount):''}</td><td class="small" style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td><td>${designTag(r.design)}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No sites yet. Add sites one by one, paste many at once, or import your Excel list.</div></td></tr>`}
-  </tbody></table></div>
-  <div id="oselbar"></div>
-  <div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Bookings by client</h2><span class="muted small">Make an invoice for a client's sites in one click</span></div>
-  ${clients.length ? `<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th>Client</th><th class="num">Sites</th><th>Locations</th><th>Billing</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-    ${clients.map((c,i)=>`<tr><td class="bname">${esc(c.name)}${c.brandId?'':' <span class="tag st-Lead">other client</span>'}</td><td class="num">${c.sites.length}</td><td class="small">${esc(c.sites.slice(0,3).map(s=>s.location||s.code).join('; '))}${c.sites.length>3?' …':''}</td><td>${[...new Set(c.sites.map(s=>s.billing).filter(Boolean))].map(billTag).join(' ')}</td><td class="num">${c.amount?money(c.amount):''}</td>
-    <td>${A.can('docs')?`<button class="btn sm" data-inv="${i}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No bookings yet.</div>'}</div>`;
+  const open = all.filter(r=>isBooked(r) && noLoc(r)).length, cl = clients.filter(c=>!q || `${c.name} ${c.sites.map(x=>x.location).join(' ')}`.toLowerCase().includes(q));
+  m.innerHTML = A.topbar('OOH / Billboards', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="imp">Import a list (Excel)</button><button id="bulk">Paste many sites</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add billboards</button>`:'')) +
+  stats([[booked.length,'billboards booked'],[clients.length,'clients'],[foc.length,'given free'],[sumText(booked)||'0','total value']]) + `
+  <div class="xtabs"><button data-ov="client" class="${view==='client'?'on':''}">By client <em>${clients.length}</em></button><button data-ov="site" class="${view==='site'?'on':''}">All sites <em>${all.length}</em></button></div>
+  <div class="xbar"><input type="search" id="q" placeholder="Search client or location" value="${esc(f.q)}">
+    ${view==='site'?`<select id="fs" aria-label="Status"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>Booked</option></select>
+    ${some(all,'type')?`<select id="ft" aria-label="Type"><option value="">All types</option>${used('ooh','type').map(t=>`<option ${f.type===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
+    ${used('ooh','city').length>1?`<select id="fc" aria-label="City"><option value="">All cities</option>${used('ooh','city').map(t=>`<option ${f.city===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}`:''}
+    ${open?`<span class="warn small">${open} billboard${open>1?'s have':' has'} no location yet</span>`:''}</div>
+  ${view==='client' ? `<div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Billboards</th><th>Locations</th><th>Payment</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+    ${cl.map(c=>{ const i = clients.indexOf(c), w = c.sites.filter(x=>!noLoc(x)), left = c.sites.length-w.length; return `<tr data-c="${i}" style="cursor:pointer"><td class="bname">${esc(c.name)}</td><td><b>${c.sites.length}</b></td><td>${w.slice(0,2).map(x=>esc(x.location)).join('<br>')}${w.length>2?`<br>+ ${w.length-2} more`:''}${left?`<div class="muted">${w.length?left+' not':'Not'} decided yet</div>`:''}</td><td>${[...new Set(c.sites.map(x=>x.billing).filter(Boolean))].map(billTag).join(' ')}</td><td class="num">${sumText(c.sites)}</td>
+      <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${i}">Make invoice</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty">No billboards booked yet.</div></td></tr>'}</tbody></table></div>`
+  : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${ed?'<th><input type="checkbox" id="selall" aria-label="Select all"></th>':''}<th>Location</th><th>Client</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'size')?'<th>Size</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th><th class="num">Amount</th></tr></thead><tbody>
+  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer">${ed?`<td onclick="event.stopPropagation()"><input type="checkbox" data-sel="${esc(r.id)}" aria-label="Select" ${f.sel.has(r.id)?'checked':''}></td>`:''}
+    <td>${noLoc(r)?'<span class="muted">Not decided yet</span>':`<b>${esc(r.location)}</b>`}${safeUrl(r.mapLink)?` <a class="small" href="${esc(safeUrl(r.mapLink))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">map</a>`:''}<div class="small muted">${esc([r.code,r.city].filter(Boolean).join(' · '))}</div></td>
+    <td>${isBooked(r)?`<span class="bname">${esc(clientName(r))}</span>`:'<span class="tag st-Confirmed">Available</span>'}</td>${some(list,'type')?`<td>${esc(r.type||'')}</td>`:''}${some(list,'size')?`<td style="white-space:nowrap">${esc(r.size||'')}</td>`:''}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${billTag(r.billing)}</td><td class="num">${amt(r)}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No sites match.</div></td></tr>`}
+  </tbody></table></div><div id="oselbar"></div>`}`;
   A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   const rer = id => { const pos = $('#'+id,m)?.selectionStart; A.render(); const i = $('#'+id); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch(_){} } };
   $('#q',m).oninput = e=>{ f.q = e.target.value; rer('q'); };
-  [['fs','status'],['ft','type'],['fc','city'],['fb','client']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k] = e.target.value; A.render(); });
+  if(view==='client') f.status = f.type = f.city = ''; f.client = '';
+  [['fs','status'],['ft','type'],['fc','city']].forEach(([id,k])=> $('#'+id,m) && ($('#'+id,m).onchange = e=>{ f[k] = e.target.value; A.render(); }));
+  $$('[data-ov]',m).forEach(b=> b.onclick = ()=>{ st.oohView = b.dataset.ov; f.sel.clear(); A.render(); });
+  $$('tr[data-c]',m).forEach(tr=> tr.onclick = ()=>{ const c = clients[+tr.dataset.c]; window.Bookings.open('ooh', c.sites, c.name, c.brandId?{brandId:c.brandId}:{clientType:'other', clientName:c.name}); });
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> siteModal(Store.get('ooh', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> siteModal());
   $('#bulk',m) && ($('#bulk',m).onclick = bulkAddModal);
   $('#imp',m) && ($('#imp',m).onclick = importModal);
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('oohCols','OOH columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({'Site code':r.code||'', Location:r.location||'', City:r.city||'', Type:r.type||'', Size:r.size||'', Faces:r.faces||'', Lighting:r.light||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?'Booked':'Available', 'Booked by':clientName(r), Billing:r.billing||'', 'Amount (PKR)':num(r.amount)||'', From:r.from||'', To:r.to||'',
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?'Booked':'Available', 'Booked by':clientName(r), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'',
     'Design status':r.design||'', 'Design file':r.designLink||'', 'Map link':r.mapLink||'', Notes:r.notes||''})), 'OOH sites', `Solar-Storage-2027-OOH-sites.xlsx`);
   $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const c = clients[+b.dataset.inv];
     const items = [{title:`${c.sites.length} Billboard${c.sites.length>1?'s':''} (Main sites)`, desc:c.sites.map(s=>[s.location||s.code, s.city, s.size].filter(Boolean).join(' · ')).slice(0,6).join('\n')+(c.sites.length>6?`\n+ ${c.sites.length-6} more sites`:''), amount: c.amount ? String(c.amount) : ''}];
-    A.openInvoice(c.brandId, {company: c.brandId ? (Store.get('brand',c.brandId)?.company || c.name) : c.name, brandName:c.name, items, amount:String(c.amount||'')}); });
+    A.openInvoice(c.brandId, {company: c.brandId ? (Store.get('brand',c.brandId)?.company || c.name) : c.name, brandName:c.name, items, currency:c.cur, amount:String(c.amount||'')}); });
   // select several available sites and book them together
-  const selbar = () => { const el = $('#oselbar',m); const ids = [...f.sel].filter(id=>Store.get('ooh',id));
+  const selbar = () => { const el = $('#oselbar',m); if(!el) return; const ids = [...f.sel].filter(id=>Store.get('ooh',id));
     if(!ids.length){ el.innerHTML=''; return; }
     el.innerHTML = `<div class="selbar"><b>${ids.length} site${ids.length>1?'s':''} selected</b><span class="spacer"></span><button class="btn sun sm" id="bk">Book for…</button><button class="btn sm" id="fr">Mark available</button><button class="btn sm" id="sc">Clear</button></div>`;
     $('#sc',el).onclick = ()=>{ f.sel.clear(); A.render(); };
     $('#fr',el).onclick = async ()=>{ for(const id of ids){ const r = Store.get('ooh',id); Object.assign(r,{brandId:'',clientName:'',clientType:'brand',billing:'',amount:'',from:'',to:'',design:''}); await Store.save('ooh', r, true); } f.sel.clear(); A.render(); toast('Sites marked available'); };
-    $('#bk',el).onclick = ()=>{ const r = {clientType:'brand'};
-      modal({title:`Book ${ids.length} site${ids.length>1?'s':''}`, body: bookingFields(r, false) + `<label class="f">Amount is <select id="per"><option value="each">per site</option><option value="total">total for all selected sites</option></select></label>`,
-        foot:`<button class="btn pri" id="ok">Book sites</button>`, onMount(mel, close){ wireBookingFields(mel);
-          $('#ok',mel).onclick = async ()=>{ const b = readForm(mel, {}); if(!b.brandId && !b.clientName){ toast('Choose who booked them'); return; }
-            const per = $('#per',mel).value, amt = num(b.amount);
-            for(const id of ids){ const s = Store.get('ooh',id); Object.assign(s, b, {amount: b.amount==='' ? '' : String(per==='total' ? Math.round(amt/ids.length) : amt)}); await Store.save('ooh', s, true); }
-            f.sel.clear(); close(); A.render(); toast('Sites booked'); }; }}); };
+    $('#bk',el).onclick = ()=> modal({title:`Book ${ids.length} billboard${ids.length>1?'s':''}`, body: whoCard({}) + payCard({}, 'Total amount for all of them'), foot:`<button class="btn pri" id="ok">Book</button>`,
+      onMount(mel, close){ wireForm(mel, {}, ()=>ids.length);
+        $('#ok',mel).onclick = async ()=>{ const b = readForm(mel, {}); if(!b.brandId && !b.clientName){ toast('Write who they are for'); return; } const tot = num(b.amount), per = Math.floor(tot/ids.length);
+          for(const [i,id] of ids.entries()) await Store.save('ooh', {...Store.get('ooh',id), ...b, amount: tot ? String(i ? per : tot-per*(ids.length-1)) : ''}, true);
+          f.sel.clear(); close(); A.render(); toast('Booked'); }; }});
   };
   $$('[data-sel]',m).forEach(c=> c.onchange = ()=>{ c.checked ? f.sel.add(c.dataset.sel) : f.sel.delete(c.dataset.sel); selbar(); });
   $('#selall',m) && ($('#selall',m).onchange = e=>{ list.forEach(r=> e.target.checked ? f.sel.add(r.id) : f.sel.delete(r.id)); A.render(); });
   selbar();
 }
 
+// everything one client has of one kind; billboard locations can be filled in right here
+function listModal(kind, ids, name, pre){
+  const rows = () => ids.map(id=>Store.get(kind,id)).filter(Boolean), l = rows(), ed = A.can('ooh'), edit = {bus:busModal, ooh:siteModal, gift:giftModal}[kind], word = {bus:'Buses', ooh:'Billboards', gift:'Gifting'}[kind];
+  modal({title:`${name} · ${word}`, body:`${kind==='ooh'&&ed?'<p class="small muted" style="margin:0">Write the locations here, then Save.</p>':''}<div class="blist">${l.map((r,i)=>`<div><span class="bn">${i+1}</span>${kind==='ooh'?`<input data-loc="${esc(r.id)}" aria-label="Location of billboard ${i+1}" value="${esc(noLoc(r)?'':r.location)}" placeholder="Location not decided yet" ${ed?'':'disabled'}>`:`<b>${kind==='bus'?`${esc(r.buses||'?')} buses`:`${esc(r.qty||'')} ${esc(r.item||'items')}`}</b>`}<span class="ba">${amt(r)||billTag(r.billing)}</span><button class="btn sm" data-e="${esc(r.id)}">${ed?'Edit':'Open'}</button></div>`).join('')}</div>`,
+    foot: ed ? `<button class="btn left" id="addm">${icon('plus')}Add more</button>${kind==='ooh'?'<button class="btn pri" id="ok">Save</button>':''}` : '',
+    onMount(el, close){
+      $$('[data-e]',el).forEach(b=> b.onclick = ()=>{ close(); edit(Store.get(kind, b.dataset.e)); });
+      $('#addm',el) && ($('#addm',el).onclick = ()=>{ close(); edit(null, pre); });
+      $('#ok',el) && ($('#ok',el).onclick = async ()=>{ let n = 0; for(const i of $$('[data-loc]',el)){ const r = Store.get('ooh', i.dataset.loc), v = i.value.trim()||NOLOC; if(r && r.location!==v){ await Store.save('ooh', {...r, location:v}, true); n++; } } close(); A.render(); toast(n?`${n} location${n>1?'s':''} saved`:'Nothing changed'); });
+    }});
+}
+window.Bookings = { add:(kind, pre)=> ({bus:busModal, ooh:siteModal, gift:giftModal})[kind](null, pre), open:(kind, list, name, pre)=> list.length===1 ? ({bus:busModal, ooh:siteModal, gift:giftModal})[kind](list[0]) : listModal(kind, list.map(r=>r.id), name, pre) };
+const menu = inner => `<details class="menu"><summary class="btn">More</summary><div>${inner}</div></details>`;
+const some = (list, k) => list.some(r=>r[k]);
+const stats = arr => `<div class="stats">${arr.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+
 // ================= BUSES =================
-function busModal(bus){
-  const isNew = !bus; const r = bus ? structuredClone(bus) : {id:Store.uid(), clientType:'brand', buses:'', city:'Lahore'};
+function busModal(bus, pre){
+  const isNew = !bus; const r = bus ? structuredClone(bus) : {id:Store.uid(), clientType:'brand', buses:'3', city:'Lahore', ...(pre||{})};
   const ed = A.can('ooh');
-  modal({title: isNew ? 'Add bus booking' : clientName(r)+' · '+(r.buses||'?')+' buses', body:`
-    ${bookingFields(r, false)}
-    <div class="sec-t">Buses</div>
-    <div class="grid3">
-      <label class="f">No. of buses<input name="buses" value="${esc(r.buses||'')}" inputmode="numeric" placeholder="3"></label>
+  modal({title: isNew ? 'Add buses' : 'Buses · '+clientName(r), body:
+    whoCard(r) + card('How many buses?', stepper('buses', r.buses, 'Number of buses')) + payCard(r, 'Total amount for these buses')
+    + moreCard(r, `<label class="f">City<input name="city" list="dl-bcity" value="${esc(r.city||'')}">${dl('dl-bcity', used('bus','city',DEF.city))}</label>
       <label class="f">Branding type<input name="type" list="dl-btype" value="${esc(r.type||'')}" placeholder="choose or type">${dl('dl-btype', used('bus','type',DEF.busType))}</label>
-      <label class="f">City<input name="city" list="dl-bcity" value="${esc(r.city||'')}">${dl('dl-bcity', used('bus','city',DEF.city))}</label>
-      <label class="f" style="grid-column:1/3">Route(s)<input name="route" value="${esc(r.route||'')}" placeholder="e.g. Metro / Orange Line / Thokar–Railway Station"></label>
-      <label class="f">Bus numbers<input name="busNos" value="${esc(r.busNos||'')}" placeholder="e.g. LES-1234, LES-5678"></label>
-    </div>
-    ${extraFields('busCols', r)}
-    <label class="f">Notes<textarea name="notes" style="min-height:56px">${esc(r.notes||'')}</textarea></label>`,
+      <label class="f">Route<input name="route" value="${esc(r.route||'')}" placeholder="e.g. Metro / Orange Line"></label>
+      <label class="f">Bus numbers<input name="busNos" value="${esc(r.busNos||'')}" placeholder="e.g. LES-1234, LES-5678"></label>`, 'busCols'),
     foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>`}<button class="btn pri" id="ok">Save</button>` : '',
     onMount(el, close){
-      wireBookingFields(el);
-      if(!ed) $$('input,select,textarea', el).forEach(i=> i.disabled = true);
-      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.brandId && !r.clientName){ toast('Choose who booked the buses'); return; } await Store.save('bus', r); close(); toast('Saved'); });
+      wireForm(el, r, ()=> num(el.querySelector('[name=buses]').value)); if(!ed) lock(el);
+      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.brandId && !r.clientName){ toast('Write who the buses are for'); $('#who',el).focus(); return; } await Store.save('bus', r); close(); toast('Saved'); });
       $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this bus booking?')){ await Store.remove('bus', r.id); close(); } });
     }});
 }
@@ -337,22 +339,16 @@ function viewBuses(m){
   const q = f.q.toLowerCase();
   const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!q || `${clientName(r)} ${r.type} ${r.city} ${r.route} ${r.busNos} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const total = all.reduce((t,r)=>t+num(r.buses),0), foc = all.filter(r=>(r.billing||'').startsWith('FOC')).reduce((t,r)=>t+num(r.buses),0);
-  const value = all.reduce((t,r)=>t+num(r.amount),0), xc = cols('busCols'), ed = A.can('ooh');
-  m.innerHTML = A.topbar('Buses', `${ed?`<button class="btn" id="cols">Columns</button><button class="btn" id="syncinv" title="Add a booking for every bus line on saved invoices">Update from invoices</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add bus booking</button>`:''}`) + `
-  <div class="kpis">
-    <div class="kpi hero"><div class="l">Buses booked</div><div class="v">${total}</div><div class="s">${all.length} booking${all.length===1?'':'s'}</div></div>
-    <div class="kpi"><div class="l">Clients</div><div class="v">${new Set(all.map(clientName)).size}</div></div>
-    <div class="kpi"><div class="l">FOC (free)</div><div class="v">${foc}</div><div class="s">buses given free</div></div>
-    <div class="kpi"><div class="l">Bus value</div><div class="v">${money(value)}</div></div>
-    <div class="kpi"><div class="l">Installed</div><div class="v">${all.filter(r=>r.design==='Installed').reduce((t,r)=>t+num(r.buses),0)}</div><div class="s">of ${total} buses</div></div>
-  </div>
-  <div class="filters"><input type="search" id="q" placeholder="Search client, route, bus no…" value="${esc(f.q)}">
-    <select id="fb"><option value="">All billing</option>${BILLING.map(b=>`<option ${f.billing===b?'selected':''}>${b}</option>`).join('')}</select>
-    <span class="muted small">${list.length} booking${list.length===1?'':'s'} · ${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th>Client</th><th class="num">Buses</th><th>Type</th><th>City</th><th>Route</th><th>Bus no.</th>${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Billing</th><th class="num">Amount</th><th>Dates</th><th>Design</th><th></th></tr></thead><tbody>
-  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span>${r.clientType==='other'?' <span class="tag st-Lead">other client</span>':''}</td><td class="num"><b>${esc(r.buses||'')}</b></td><td>${esc(r.type||'')}</td><td>${esc(r.city||'')}</td><td class="small">${esc(r.route||'')}</td><td class="small">${esc(r.busNos||'')}</td>
-    ${xc.map(c=>`<td class="small">${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${billTag(r.billing)}</td><td class="num">${r.amount?money(r.amount):''}</td><td class="small" style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td><td>${designTag(r.design)}</td>
-    <td onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No bus bookings yet.</div></td></tr>`}
+  const xc = cols('busCols'), ed = A.can('ooh');
+  m.innerHTML = A.topbar('Buses', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add buses</button>`:'')) +
+  stats([[total,'buses booked'],[new Set(all.map(clientName)).size,'clients'],[foc,'given free'],[sumText(all)||'0','total value']]) + `
+  <div class="xbar"><input type="search" id="q" placeholder="Search client" value="${esc(f.q)}">
+    <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select>
+    <span class="muted small">${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Buses</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'route')?'<th>Route</th>':''}${some(list,'busNos')?'<th>Bus numbers</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${esc(r.buses||'')}</b> <span class="muted">${esc(r.city||'')}</span></td>${some(list,'type')?`<td>${esc(r.type||'')}</td>`:''}${some(list,'route')?`<td>${esc(r.route||'')}</td>`:''}${some(list,'busNos')?`<td>${esc(r.busNos||'')}</td>`:''}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${billTag(r.billing)}</td><td class="num">${amt(r)}</td>
+    <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">Make invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No bus bookings here.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
@@ -361,40 +357,30 @@ function viewBuses(m){
   $('#add',m) && ($('#add',m).onclick = ()=> busModal());
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('busCols','Bus columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Buses:num(r.buses)||'', Type:r.type||'', City:r.city||'', Route:r.route||'', 'Bus numbers':r.busNos||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Billing:r.billing||'', 'Amount (PKR)':num(r.amount)||'', From:r.from||'', To:r.to||'', 'Design status':r.design||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Buses', 'Solar-Storage-2027-Buses.xlsx');
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'', 'Design status':r.design||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Buses', 'Solar-Storage-2027-Buses.xlsx');
   $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('bus', b.dataset.inv); const name = clientName(r);
     A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
-      items:[{title:`${r.buses||''} BUSES`.trim(), desc:[r.type, r.route].filter(Boolean).join(' · '), amount:r.amount||''}], amount:String(r.amount||'')}); });
+      items:[{title:`${r.buses||''} BUSES`.trim(), desc:[r.type, r.route].filter(Boolean).join(' · '), amount:r.amount||''}], currency:cur(r), amount:String(r.amount||'')}); });
 }
 
 // ---------- Gifting: corporate gifts & branded giveaways for exhibitors, sponsors or other clients ----------
-function giftModal(gift){
-  const isNew = !gift; const r = gift ? structuredClone(gift) : {id:Store.uid(), clientType:'brand', qty:'', status:'Proposed'};
+function giftModal(gift, pre){
+  const isNew = !gift; const r = gift ? structuredClone(gift) : {id:Store.uid(), clientType:'brand', qty:'', status:'Proposed', ...(pre||{})};
   const ed = A.can('ooh');
-  modal({title: isNew ? 'Add gifting order' : `${clientName(r)} · ${r.qty||''} ${r.item||'items'}`, body:`
-    ${bookingFields(r, false)}
-    <div class="sec-t">Gift items</div>
-    <div class="grid3">
-      <label class="f">Item<input name="item" list="dl-gitem" value="${esc(r.item||'')}" placeholder="choose or type">${dl('dl-gitem', used('gift','item',DEF.giftItem))}</label>
-      <label class="f">Quantity<input name="qty" value="${esc(r.qty||'')}" inputmode="numeric" placeholder="100"></label>
-      <label class="f">Unit price (PKR)<input name="unit" value="${esc(r.unit||'')}" inputmode="decimal" placeholder="e.g. 850"></label>
-      <label class="f">Branding<input name="branding" list="dl-gbrand" value="${esc(r.branding||'')}" placeholder="choose or type">${dl('dl-gbrand', used('gift','branding',DEF.giftBrand))}</label>
-      <label class="f">Order status<input name="status" list="dl-gstat" value="${esc(r.status||'')}" placeholder="choose or type">${dl('dl-gstat', DEF.giftStatus)}</label>
-      <label class="f">Delivery date<input type="date" name="delivery" value="${esc(r.delivery||'')}"></label>
-      <label class="f" style="grid-column:1/4">Specs (colour, size, material, packaging)<input name="specs" value="${esc(r.specs||'')}"></label>
-    </div>
-    ${extraFields('giftCols', r)}
-    <label class="f">Notes<textarea name="notes" style="min-height:56px">${esc(r.notes||'')}</textarea></label>`,
+  modal({title: isNew ? 'Add gifting' : 'Gifting · '+clientName(r), body:
+    whoCard(r) + card('What and how many?', `<div class="grid3"><label class="f">Item<input name="item" list="dl-gitem" value="${esc(r.item||'')}" placeholder="choose or type">${dl('dl-gitem', used('gift','item',DEF.giftItem))}</label>
+      <label class="f">Quantity<input name="qty" value="${esc(r.qty||'')}" inputmode="numeric" placeholder="100"></label><label class="f">Price for one<input name="unit" value="${esc(r.unit||'')}" inputmode="decimal" placeholder="e.g. 850"></label></div>`)
+    + payCard(r, 'Total amount')
+    + moreCard(r, `<label class="f">Order status<input name="status" list="dl-gstat" value="${esc(r.status||'')}">${dl('dl-gstat', DEF.giftStatus)}</label><label class="f">Delivery date<input type="date" name="delivery" value="${esc(r.delivery||'')}"></label>
+      <label class="f">Branding<input name="branding" list="dl-gbrand" value="${esc(r.branding||'')}" placeholder="choose or type">${dl('dl-gbrand', used('gift','branding',DEF.giftBrand))}</label><label class="f">Specs (colour, size, material)<input name="specs" value="${esc(r.specs||'')}"></label>`, 'giftCols'),
     foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>`}<button class="btn pri" id="ok">Save</button>` : '',
     onMount(el, close){
-      wireBookingFields(el);
-      if(!ed) $$('input,select,textarea', el).forEach(i=> i.disabled = true);
-      // amount follows quantity × unit price unless typed in
       const q = el.querySelector('[name=qty]'), u = el.querySelector('[name=unit]'), a = el.querySelector('[name=amount]');
-      let auto = !r.amount || num(r.amount)===num(r.qty)*num(r.unit);
-      a?.addEventListener('input', ()=> auto = false);
-      [q,u].forEach(i=> i?.addEventListener('input', ()=>{ if(auto && a && num(q.value) && num(u.value)) a.value = String(Math.round(num(q.value)*num(u.value))); }));
-      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.brandId && !r.clientName){ toast('Choose who the gifts are for'); return; } await Store.save('gift', r); close(); toast('Saved'); });
+      // amount follows quantity × price unless typed in
+      let auto = !r.amount || num(r.amount)===num(r.qty)*num(r.unit); a.addEventListener('input', ()=> auto = false);
+      [q,u].forEach(i=> i.addEventListener('input', ()=>{ if(auto && num(q.value) && num(u.value) && !el.querySelector('[name=billing]').value.startsWith('FOC')) a.value = String(Math.round(num(q.value)*num(u.value))); }));
+      wireForm(el, r); if(!ed) lock(el);
+      $('#ok',el)?.addEventListener('click', async ()=>{ readForm(el, r); if(!r.brandId && !r.clientName){ toast('Write who the gifts are for'); $('#who',el).focus(); return; } await Store.save('gift', r); close(); toast('Saved'); });
       $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this gifting order?')){ await Store.remove('gift', r.id); close(); } });
     }});
 }
@@ -403,25 +389,18 @@ function viewGifting(m){
   const all = Store.all('gift').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
   const q = f.q.toLowerCase();
   const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!f.status || (r.status||'')===f.status) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
-  const units = all.reduce((t,r)=>t+num(r.qty),0), value = all.reduce((t,r)=>t+num(r.amount),0), xc = cols('giftCols'), ed = A.can('ooh');
+  const units = all.reduce((t,r)=>t+num(r.qty),0), xc = cols('giftCols'), ed = A.can('ooh');
   const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
   const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
-  m.innerHTML = A.topbar('Gifting', `${ed?`<button class="btn" id="cols">Columns</button>`:''}<button class="btn" id="xls">${icon('dl')}Excel</button>${ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting order</button>`:''}`) + `
-  <div class="kpis">
-    <div class="kpi hero"><div class="l">Gift items</div><div class="v">${units.toLocaleString()}</div><div class="s">${all.length} order${all.length===1?'':'s'}</div></div>
-    <div class="kpi"><div class="l">Clients</div><div class="v">${new Set(all.map(clientName)).size}</div></div>
-    <div class="kpi"><div class="l">Delivered</div><div class="v">${delivered.toLocaleString()}</div><div class="s">of ${units.toLocaleString()} items</div></div>
-    <div class="kpi"><div class="l">Gifting value</div><div class="v">${money(value)}</div></div>
-  </div>
-  <div class="filters"><input type="search" id="q" placeholder="Search client, item, branding…" value="${esc(f.q)}">
-    <select id="fs"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
-    <select id="fb"><option value="">All billing</option>${BILLING.map(b=>`<option ${f.billing===b?'selected':''}>${b}</option>`).join('')}</select>
-    <span class="muted small">${list.length} order${list.length===1?'':'s'} · ${list.reduce((t,r)=>t+num(r.qty),0).toLocaleString()} items</span></div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th>Client</th><th>Item</th><th class="num">Qty</th><th>Branding</th>${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th><th>Delivery</th><th>Billing</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span>${r.clientType==='other'?' <span class="tag st-Lead">other client</span>':''}</td>
-    <td>${esc(r.item||'')}${r.specs?`<div class="small muted">${esc(r.specs)}</div>`:''}</td><td class="num"><b>${r.qty?num(r.qty).toLocaleString():''}</b></td><td class="small">${esc(r.branding||'')}</td>
-    ${xc.map(c=>`<td class="small">${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stTag(r.status)}</td><td class="small">${r.delivery?esc(fmtShort(r.delivery)):''}</td><td>${billTag(r.billing)}</td><td class="num">${r.amount?money(r.amount):''}</td>
-    <td onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">${icon('doc')}Invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No gifting orders yet.</div></td></tr>`}
+  m.innerHTML = A.topbar('Gifting', menu(`<button id="xls">Download Excel</button>${ed?`<button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting</button>`:'')) +
+  stats([[units.toLocaleString(),'gift items'],[new Set(all.map(clientName)).size,'clients'],[delivered.toLocaleString(),'delivered'],[sumText(all)||'0','total value']]) + `
+  <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">
+    <select id="fs" aria-label="Status"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
+    <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select></div>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'delivery')?'<th>Delivery</th>':''}<th>Payment</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${r.qty?num(r.qty).toLocaleString():''}</b> ${esc(r.item||'items')}${r.specs?`<div class="small muted">${esc(r.specs)}</div>`:''}</td>${some(list,'branding')?`<td>${esc(r.branding||'')}</td>`:''}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stTag(r.status)}</td>${some(list,'delivery')?`<td>${r.delivery?esc(fmtShort(r.delivery)):''}</td>`:''}<td>${billTag(r.billing)}</td><td class="num">${amt(r)}</td>
+    <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">Make invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${8+xc.length}"><div class="empty">No gifting yet.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
@@ -431,9 +410,9 @@ function viewGifting(m){
   $('#add',m) && ($('#add',m).onclick = ()=> giftModal());
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('giftCols','Gifting columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Item:r.item||'', Quantity:num(r.qty)||'', 'Unit price':num(r.unit)||'', Branding:r.branding||'', Specs:r.specs||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:r.status||'', Delivery:r.delivery||'', Billing:r.billing||'', 'Amount (PKR)':num(r.amount)||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:r.status||'', Delivery:r.delivery||'', Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Currency:num(r.amount)?cur(r):'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
   $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('gift', b.dataset.inv); const name = clientName(r);
     A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
-      items:[{title:`${r.qty||''} ${r.item||'Gift items'}`.trim(), desc:[r.branding, r.specs].filter(Boolean).join(' · '), amount:r.amount||''}], amount:String(r.amount||'')}); });
+      items:[{title:`${r.qty||''} ${r.item||'Gift items'}`.trim(), desc:[r.branding, r.specs].filter(Boolean).join(' · '), amount:r.amount||''}], currency:cur(r), amount:String(r.amount||'')}); });
 }
 })();
