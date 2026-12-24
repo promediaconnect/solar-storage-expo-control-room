@@ -269,3 +269,4 @@ button.lcard:hover,.lcard.on{border-color:#2f8a3e;box-shadow:0 0 0 3px #2f8a3e22
 .navsub{display:none;margin:2px 0 4px 14px;padding-left:8px;border-left:1.5px solid #ffffff24}
 .navg.open .navsub{display:block}
 .navsub a.nav{padding:8px 10px;font-size:14px}
+.paytbl td{padding:6px 8px;vertical-align:middle}.paytbl input{padding:7px 9px;width:100%}.paytbl tfoot td{font-weight:700;border-top:2px solid #dfe5d8}

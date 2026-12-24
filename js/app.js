@@ -390,16 +390,21 @@ function brandModal(b, prefill){
       <label class="f">Country<input name="country" value="${esc(b.country)}"></label>
     </div>
     <label class="f">Address<input name="address" value="${esc(b.address)}"></label>
-    ${fin()?`<div class="sec-t">Payment</div>
-    <div class="grid4">
-      <label class="f">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label>
-      <label class="f">Total amount<input name="amount" value="${esc(b.amount)}" inputmode="decimal"></label>
-      <label class="f">Received<input name="received" value="${esc(b.received)}" inputmode="decimal"></label>
-      <label class="f">Balance<input id="bal" disabled></label>
-    </div>
-    ${(()=>{ const mine = k => Store.all(k).filter(r=>r.brandId===b.id && b.id), bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
-      const v = l => l.reduce((t,r)=>t+num(r.amount),0); if(!bs.length && !oo.length && !gf.length) return '';
-      return `<p class="small" style="margin:4px 0 0;background:#f4f7f1;border-radius:8px;padding:8px 10px">Paid separately (not in the booth amount): ${[bs.length?`<b>Buses</b> ${bs.reduce((t,r)=>t+(num(r.buses)||1),0)} · ${money(v(bs))}`:'', oo.length?`<b>Billboards</b> ${oo.length} · ${money(v(oo))}`:'', gf.length?`<b>Gifting</b> ${gf.length} order${gf.length>1?'s':''} · ${money(v(gf))}`:''].filter(Boolean).join(' &nbsp;|&nbsp; ')}</p>`; })()}`:''}
+    ${fin()?(()=>{ const mine = k => b.id ? Store.all(k).filter(r=>r.brandId===b.id) : [], sumAmt = l => l.reduce((t,r)=>t+num(r.amount),0);
+      const bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
+      const row = (key, label, note, booked) => `<tr><td><b>${label}</b><div class="small muted">${note}</div></td>
+        <td><input name="${key}Amount" data-pa="${key}" value="${esc(b[key+'Amount']||'')}" inputmode="decimal" placeholder="${booked?num(booked).toLocaleString():'0'}"></td>
+        <td><input name="${key}Received" data-pr="${key}" value="${esc(b[key+'Received']||'')}" inputmode="decimal" placeholder="0"></td><td class="num" data-pb="${key}"></td></tr>`;
+      return `<div class="sec-t">Payment</div>
+      <div class="row" style="gap:10px;margin-bottom:6px"><label class="f" style="max-width:140px">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label></div>
+      <table class="t paytbl"><thead><tr><th style="width:34%">For</th><th>Amount</th><th>Received</th><th class="num">Balance</th></tr></thead><tbody>
+        <tr><td><b>${b.sponsor&&b.sponsor!=='None'?'Sponsorship / booth':'Exhibitor booth'}</b><div class="small muted">space & sponsorship</div></td>
+          <td><input name="amount" value="${esc(b.amount)}" inputmode="decimal"></td><td><input name="received" value="${esc(b.received)}" inputmode="decimal"></td><td class="num" id="bal"></td></tr>
+        ${row('bus','Buses', bs.length ? `${bs.reduce((t,r)=>t+(num(r.buses)||1),0)} buses booked · ${money(sumAmt(bs))}` : 'none booked', sumAmt(bs))}
+        ${row('ooh','Billboards (OOH)', oo.length ? `${oo.length} billboard${oo.length>1?'s':''} booked · ${money(sumAmt(oo))}` : 'none booked', sumAmt(oo))}
+        ${row('gift','Gifting', gf.length ? `${gf.length} order${gf.length>1?'s':''} · ${money(sumAmt(gf))}` : 'none', sumAmt(gf))}
+      </tbody><tfoot><tr><td><b>Total</b></td><td class="num" id="ptA"></td><td class="num" id="ptR"></td><td class="num" id="ptB"></td></tr></tfoot></table>
+      <p class="small muted" style="margin:4px 0 0">Each payment is kept separately. Leave a bus / billboard / gifting amount empty to use what's booked.</p>`; })():''}
     <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
     ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
@@ -415,9 +420,15 @@ function brandModal(b, prefill){
         if(n && tmp.hall!=='Other') h += c.onMap ? ` · <span style="color:var(--green)">all on Hall ${esc(tmp.hall)} plan ✓</span>` : ` · <span style="color:#6b21a8">${c.off.length} not on the Hall ${esc(tmp.hall)} plan (${esc(c.off.slice(0,8).join(', '))}) — listed but not drawn</span>`;
         if(c.clash.length) h += `<br><span style="color:var(--red)">Already taken: ${esc(c.clash.slice(0,6).join('; '))}</span>`;
         $('#bchk',el).innerHTML = h;
-        if($('#bal',el)) $('#bal',el).value = (f('currency').value)+' '+Math.round(num(f('amount').value)-num(f('received').value)).toLocaleString();
+        if($('#bal',el)){ const cur = f('currency').value, fmt = v => money(v, cur), booked = {bus:Store.all('bus'), ooh:Store.all('ooh'), gift:Store.all('gift')};
+          const bal = num(f('amount').value) - num(f('received').value); $('#bal',el).textContent = num(f('amount').value) ? fmt(bal) : '';
+          let tA = num(f('amount').value), tR = num(f('received').value);
+          for(const key of ['bus','ooh','gift']){ const a = el.querySelector(`[data-pa="${key}"]`), r = el.querySelector(`[data-pr="${key}"]`);
+            const amt = a.value.trim()!=='' ? num(a.value) : num(a.placeholder), rec = num(r.value); tA += amt; tR += rec;
+            el.querySelector(`[data-pb="${key}"]`).textContent = amt||rec ? fmt(amt-rec) : ''; }
+          $('#ptA',el).textContent = fmt(tA); $('#ptR',el).textContent = fmt(tR); $('#ptB',el).textContent = fmt(tA-tR); }
       };
-      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); upd();
+      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); $$('[data-pa],[data-pr]',el).forEach(i=> i.addEventListener('input', upd)); f('currency')?.addEventListener('change', upd); upd();
       $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; window.LogoLib?.add(b.logo, f('name').value || file.name); });
       $('#bmerge',el) && ($('#bmerge',el).onclick = async ()=>{ const ds = dupsOf(b);
         if(!(await confirmBox(`Combine ${ds.length} duplicate “${b.name}” record${ds.length>1?'s':''} into this one? Booths, documents, files, logo and bookings move here and the duplicate is removed.`, 'Combine'))) return;
