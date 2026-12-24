@@ -634,3 +634,4 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 .ichk{display:grid;gap:8px}.ichk label{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:12px;padding:11px 14px;cursor:pointer}.ichk label:has(:checked){border-color:var(--green);background:#f0f8ec}
 .ichk span{flex:1}.ichk span b,.ichk small{display:block}.ichk small{color:var(--muted);font-size:13px}
 .main .invc{flex-wrap:nowrap}.invc .btn{white-space:nowrap}.invc .ghost{padding:4px 6px;color:var(--green)}
+.xt.oc td:nth-child(2){min-width:0}.xt.oc td:nth-child(3){min-width:165px}
