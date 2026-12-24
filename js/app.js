@@ -9,7 +9,7 @@ const app = document.getElementById('app');
 const NAV = [
   {id:'dashboard', label:'Dashboard', ic:'dash', roles:['admin','expo','forms','social']},
   {id:'floor', label:'Floor Plans', ic:'map', roles:['admin','expo','forms','design','social']},
-  {id:'exhibitors', label:'Exhibitors & Booths', ic:'list', roles:['admin','expo','forms','design','social']},
+  {id:'exhibitors', label:'Exhibitors, Booths & Sponsors', ic:'list', roles:['admin','expo','forms','design','social']},
   {id:'sponsors', label:'Sponsors', ic:'star', roles:['admin','expo','forms','design']},
   {id:'onboarding', label:'Onboarding & Reveals', ic:'check', roles:['admin','expo','social','design']},
   {id:'branding', label:'Branding & Videos', ic:'brush', roles:['admin','expo','design','social']},
@@ -597,7 +597,7 @@ function viewExhibitors(m){
   const sel = (id, arr, v, lab) => `<select id="${id}"><option value="">${lab}</option>${arr.map(([a,b])=>`<option value="${a}" ${v===a?'selected':''}>${b}</option>`).join('')}</select>`;
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
   const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
-  m.innerHTML = topbar('Exhibitors & Booths', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  m.innerHTML = topbar('Exhibitors, Booths & Sponsors', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
