@@ -336,7 +336,7 @@ function itemsFor(brandId){
 function itemsTable(list, {showBrand=false, canEdit=false}={}){
   if(!list.length) return '<div class="empty" style="padding:18px">No documents or files yet.</div>';
   return `<div class="tbl-wrap" style="max-height:360px"><table class="t"><thead><tr><th>Document</th>${showBrand?'<th>Exhibitor</th>':''}<th>File</th><th class="num">Amount</th><th>Date</th><th>By</th><th></th></tr></thead><tbody>
-  ${list.map(x=>`<tr><td><b>${esc(x.label)}</b>${x.ref?' '+esc(x.ref):''}<div class="small muted">${esc(x.src)}</div></td>${showBrand?`<td class="bname">${esc(Store.get('brand',x.brandId)?.name||x.rec.data?.company||'—')}</td>`:''}
+  ${list.map(x=>`<tr><td><b>${esc(x.label)}</b>${x.ref?' '+esc(x.ref):''}<div class="small muted">${esc(x.src)}</div></td>${showBrand?`<td class="bname">${Store.get('brand',x.brandId) ? esc(Store.get('brand',x.brandId).name) : `${esc(x.rec.data?.brandName||x.rec.data?.company||'—')}${x.brandId?' <span class="tag nobooth">exhibitor removed</span>':''}`}</td>`:''}
     <td class="small" style="max-width:240px;overflow-wrap:anywhere">${esc(x.name)}${x.note?`<div class="muted">${esc(x.note)}</div>`:''}</td><td class="num">${x.amount}</td><td style="white-space:nowrap">${esc(x.date?new Date(x.date).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'')}</td><td class="small">${esc(x.by)}</td>
     <td style="white-space:nowrap"><button class="btn sm" data-view="${x.kind}:${esc(x.id)}">Open</button> <button class="btn sm" data-dl="${x.kind}:${esc(x.id)}">${icon('dl')}Download</button>${canEdit?` <button class="btn sm danger" data-rmi="${x.kind}:${esc(x.id)}" aria-label="Delete">${icon('trash')}</button>`:''}</td></tr>`).join('')}
   </tbody></table></div>`;
@@ -424,7 +424,7 @@ function brandModal(b, prefill){
         b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
         await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
       });
-      el.querySelector('[data-del]')?.addEventListener('click', async ()=>{ if(await confirmBox(`Delete ${b.name}? This removes it from the map and lists.`)){ await Store.remove('brand', b.id); close(); toast('Deleted'); } });
+      el.querySelector('[data-del]')?.addEventListener('click', async ()=>{ if(await confirmBox(`Delete ${b.name}? This removes it from the map and lists. Its invoices and other documents stay in the Document Library, and its logo stays in the Logo Library.`)){ if(b.logo) window.LogoLib?.add(b.logo, b.name); await Store.remove('brand', b.id); close(); toast('Deleted'); } });
       el.querySelector('[data-doc]')?.addEventListener('click', ()=>{ close(); state.docBrand=b.id; state.docData=null; location.hash='documents'; });
       el.querySelector('[data-doc2]')?.addEventListener('click', ()=>{ close(); state.docBrand=b.id; state.docData=null; location.hash='documents'; });
       const files = () => { const box = $('#bfiles',el); if(!box) return; box.innerHTML = itemsTable(itemsFor(b.id), {canEdit:can('docs')||can('brand')}); wireItems(box, files); };
