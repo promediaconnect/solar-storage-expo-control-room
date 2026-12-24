@@ -24,7 +24,7 @@ const DEF = {
   city: ['Lahore','Karachi','Islamabad','Rawalpindi','Faisalabad','Multan'],
   giftItem: ['Diaries','Notebooks','Pens','Mugs','Tumblers','Water bottles','Tote bags','Backpacks','T-shirts','Polo shirts','Caps','Lanyards','Key chains','Power banks','USB drives','Desk organisers','Shields / awards','Gift hampers','Calendars','Umbrellas'],
   giftBrand: ['Logo printed','Logo engraved','Embroidered','Co-branded (brand + expo)','Expo branding only','Plain (no branding)'],
-  giftStatus: ['Proposed','Artwork received','Sample approved','In production','Ready','Delivered']
+  giftStatus: ['Prospect','Proposed','Artwork received','Sample approved','In production','Ready','Delivered']
 };
 const used = (kind, field, extra=[]) => [...new Set([...(extra||[]), ...Store.all(kind).map(r=>r[field]).filter(Boolean)])];
 const dl = (id, list) => `<datalist id="${id}">${list.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -441,7 +441,7 @@ function viewGifting(m){
   const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!f.status || (r.status||'')===f.status) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const units = all.reduce((t,r)=>t+num(r.qty),0), xc = cols('giftCols'), ed = A.can('ooh');
   const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
-  const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
+  const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'||st==='Prospect'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
   m.innerHTML = A.topbar('Gifting', menu(`<button id="xls">Download Excel</button>${ed?`<button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting</button>`:'')) +
   summary('gift', units.toLocaleString(), `gift item${units===1?'':'s'}`, (n=>`${n} client${n===1?'':'s'} · ${delivered.toLocaleString()} delivered`)(new Set(all.map(clientName)).size), all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">

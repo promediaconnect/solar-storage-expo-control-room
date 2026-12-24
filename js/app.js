@@ -29,9 +29,9 @@ const PIPE = [['whatsapp','WhatsApp group'],['exhibitorPost','Exhibitor / logo p
 const DESIGN = [['brief','Logo / artwork received'],['designed','Design made'],['approved','Approved by brand'],['printed','Printed'],['installed','Installed at expo']];
 const VIDEO = [['raw','Raw footage received'],['edited','Edited'],['approved','Approved'],['posted','Posted']];
 const SPONSORS = ['Title','Platinum','Diamond','Gold','Silver'];
-// Proposed = invoice / proposal sent; Confirmed = set by hand once payment is done
-const STATUSES = ['Proposed','Confirmed','Cancelled'];
-const statusOf = b => b.status==='Confirmed' || b.status==='Cancelled' ? b.status : 'Proposed';
+// Prospect = still talking, nothing sent; Proposed = invoice / proposal sent; Confirmed = set by hand once payment is done
+const STATUSES = ['Prospect','Proposed','Confirmed','Cancelled'];
+const statusOf = b => STATUSES.includes(b.status) ? b.status : 'Proposed';
 const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','WhatsApp'];
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
@@ -376,7 +376,7 @@ async function syncBrandFromDoc(rec){
   if(rec.type==='invoice' && (d.layout||'booth')==='items') boothAmt = hasSide ? items.filter(it=>!sideLine(it)).reduce((t,it)=>t+num(it.amount),0) : num(d.amount);
   if(boothAmt>0){ set('amount', String(boothAmt), 'amount'); if(d.currency) set('currency', d.currency, 'currency'); }
   if(!hasSide && num(d.received) > num(b.received)) set('received', String(num(d.received)), 'received');
-  if(!b.status || b.status==='Lead' || b.status==='Booked') set('status', 'Proposed', 'status Proposed');   // Confirmed is only ever set by hand
+  if(!b.status || b.status==='Lead' || b.status==='Booked' || (b.status==='Prospect' && rec.type==='invoice')) set('status', 'Proposed', 'status Proposed');   // Confirmed is only ever set by hand
   if(ch.length){ b.updatedAt = new Date().toISOString(); await Store.save('brand', b, true); }
   return ch;
 }
@@ -455,7 +455,7 @@ function brandModal(b, prefill){
       <label class="f">Type<select name="kind">${[...TYPES,...customTypes()].map(t=>`<option value="${esc(t)}" ${typeOf(b)===t?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Add other type…</option></select></label></div>
       <label class="f" id="knewL" hidden>New type name<input id="knew" maxlength="30" placeholder="e.g. Media partner"></label>
       <select name="status" hidden>${opt(STATUSES, statusOf(b))}</select>
-      <div class="fstat" role="group" aria-label="Status">${[['Proposed','Invoice sent'],['Confirmed','Payment done'],['Cancelled','Not coming']].map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`)}
+      <div class="fstat" role="group" aria-label="Status">${[['Prospect','Still talking'],['Proposed','Invoice sent'],['Confirmed','Payment done'],['Cancelled','Not coming']].map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`)}
     </div>
     <div class="tp" data-tp="contact">
     ${card('Contact person', '', `<div class="grid2">
@@ -750,7 +750,7 @@ function viewExhibitors(m){
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
     ${!f.cat||sp?sel('fs',SPONSORS.map(s=>[s,s+' sponsor']),f.sponsor,'All sponsor levels'):''}
     ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
-    ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
+    ${sel('fst',[['Prospect','Prospect (still talking)'],['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
     ${sel('fhas',[['any','Has any extra'],['bus','Has buses'],['ooh','Has billboards'],['gift','Has gifting'],['none','Booth only']],f.has,'Buses, billboards, gifting: all')}
     <label class="chk"><input type="checkbox" id="xfull" ${state.exFull?'checked':''}>Show all columns</label></div>`
   : nf?`<div class="xchips">${chip('hall', f.hall==='none'?'Not in hall':'Hall '+f.hall)}${chip('sponsor', f.sponsor+' sponsor')}${chip('map', f.map==='on'?'In floor plan':'Not in floor plan')}${chip('status', f.status)}${chip('has', ({bus:'Has buses',ooh:'Has billboards',gift:'Has gifting',any:'Has any extra',none:'Booth only'})[f.has])}</div>`:''}
