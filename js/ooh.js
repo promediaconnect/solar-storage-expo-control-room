@@ -145,6 +145,7 @@ async function syncInvoice(rec, remove=false){
   return {bus:nb, ooh:no2};
 }
 window.syncInvoiceBookings = syncInvoice;
+window.invoiceLineKind = it => lineInfo(it)?.kind || '';   // 'bus' / 'ooh' / '' (booth, sponsorship, other)
 async function syncAll(){
   let b = 0, o = 0; for(const rec of Store.all('doc').filter(x=>x.type==='invoice')){ const r = await syncInvoice(rec); b += r.bus; o += r.ooh; }
   toast(`Updated from invoices: ${b} bus line${b===1?'':'s'}, ${o} OOH site${o===1?'':'s'}`); A.render();

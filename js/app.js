@@ -316,8 +316,13 @@ async function syncBrandFromDoc(rec){
     if(String(d[k]||'').trim()) set(k, String(d[k]).trim(), l);
   for(const k of ['hall','booths','sqm']) if(!String(b[k]||'').trim() && String(d[k]||'').trim()) set(k, String(d[k]).trim(), k);
   if(d.sponsor && d.sponsor!=='None' && SPONSORS.includes(d.sponsor)) set('sponsor', d.sponsor, 'sponsorship');
-  if(MONEY_DOCS(rec) && num(d.amount)>0){ set('amount', String(num(d.amount)), 'amount'); if(d.currency) set('currency', d.currency, 'currency'); }
-  if(num(d.received) > num(b.received)) set('received', String(num(d.received)), 'received');
+  // Booth / sponsorship money only: bus, billboard and gifting lines are paid separately and live on their own pages
+  const items = d.items||[], sideLine = it => !!(window.invoiceLineKind && window.invoiceLineKind(it)) || /gift/i.test(`${it.title||''} ${it.desc||''}`);
+  const hasSide = rec.type==='invoice' && items.some(sideLine);
+  let boothAmt = num(d.amount);
+  if(rec.type==='invoice' && (d.layout||'booth')==='items') boothAmt = hasSide ? items.filter(it=>!sideLine(it)).reduce((t,it)=>t+num(it.amount),0) : num(d.amount);
+  if(boothAmt>0){ set('amount', String(boothAmt), 'amount'); if(d.currency) set('currency', d.currency, 'currency'); }
+  if(!hasSide && num(d.received) > num(b.received)) set('received', String(num(d.received)), 'received');
   if(!b.status || b.status==='Lead' || b.status==='Booked') set('status', 'Proposed', 'status Proposed');   // Confirmed is only ever set by hand
   if(ch.length){ b.updatedAt = new Date().toISOString(); await Store.save('brand', b, true); }
   return ch;
@@ -391,7 +396,10 @@ function brandModal(b, prefill){
       <label class="f">Total amount<input name="amount" value="${esc(b.amount)}" inputmode="decimal"></label>
       <label class="f">Received<input name="received" value="${esc(b.received)}" inputmode="decimal"></label>
       <label class="f">Balance<input id="bal" disabled></label>
-    </div>`:''}
+    </div>
+    ${(()=>{ const mine = k => Store.all(k).filter(r=>r.brandId===b.id && b.id), bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
+      const v = l => l.reduce((t,r)=>t+num(r.amount),0); if(!bs.length && !oo.length && !gf.length) return '';
+      return `<p class="small" style="margin:4px 0 0;background:#f4f7f1;border-radius:8px;padding:8px 10px">Paid separately (not in the booth amount): ${[bs.length?`<b>Buses</b> ${bs.reduce((t,r)=>t+(num(r.buses)||1),0)} · ${money(v(bs))}`:'', oo.length?`<b>Billboards</b> ${oo.length} · ${money(v(oo))}`:'', gf.length?`<b>Gifting</b> ${gf.length} order${gf.length>1?'s':''} · ${money(v(gf))}`:''].filter(Boolean).join(' &nbsp;|&nbsp; ')}</p>`; })()}`:''}
     <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
     ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
   modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
@@ -954,7 +962,7 @@ function openInvoice(brandId, extra){
   state.docData = {...d, layout:'items', showReceived:false, showSponsor:false, ...extra};
   location.hash = 'documents'; if(route==='documents') render();
 }
-window.AppCtx = {NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
+window.AppCtx = {syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)
