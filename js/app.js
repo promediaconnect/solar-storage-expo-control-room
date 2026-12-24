@@ -42,6 +42,14 @@ const brands = () => Store.all('brand');
 const S = () => Store.settings();
 const boothCount = b => parseBooths(b.booths).length;
 const sqmOf = b => num(b.sqm) || boothCount(b)*S().boothSqm;
+// ---- totals in both currencies: every amount is converted with the one rate kept in Settings
+const usdRate = () => num(S().usdRate)>0 ? num(S().usdRate) : 276.17;
+const sum2 = (list, get) => { let p = 0, u = 0; list.forEach(b=>{ if(b.currency==='USD') u += get(b); else p += get(b); }); return {p, u, pkr: p+u*usdRate(), usd: u+p/usdRate()}; };
+function rateModal(){ modal({title:'Dollar rate', narrow:true,
+  body:`<label class="f">1 USD = how many PKR<input id="rt" type="number" step="any" min="1" value="${usdRate()}"></label><p class="small muted" style="margin:0">Used only to show totals in both currencies. It does not change any brand, invoice or payment.</p>`,
+  foot:`<button class="btn pri" data-ok>Save</button>`,
+  onMount(el, close){ const ok = async ()=>{ const v = num($('#rt',el).value); if(!(v>=1)){ toast('Write the rate, e.g. 276.17'); return; } await Store.saveSettings({usdRate:v, usdRateDate:today()}); close(); render(); toast('Rate saved'); };
+    el.querySelector('[data-ok]').onclick = ok; $('#rt',el).onkeydown = e => { if(e.key==='Enter'){ e.preventDefault(); ok(); } }; }}); }
 // ---- brand types. Older records say 'Exhibitor' or 'Sponsor (no stall)'; for those, booth / other sponsor follows from level + booths.
 const TYPES = ['Exhibitor','Booth sponsor','Other sponsor','Branding partner','Feature'], AUTO_KINDS = ['','Exhibitor','Sponsor (no stall)'];
 const hasBooth = b => b.hall!=='Other' && parseBooths(b.booths||'').length>0;
@@ -182,9 +190,7 @@ function wireTop(m){ const b = $('#burger', m); if(b) b.onclick = ()=> $('#side'
 function viewDashboard(m){
   const st = S(), all = brands(), ex = all.filter(isExhibitor);
   const booked = ex.reduce((s,b)=>s+boothCount(b),0), sqm = ex.reduce((s,b)=>s+sqmOf(b),0);
-  const pkr = ex.filter(b=>(b.currency||'PKR')==='PKR'), usd = ex.filter(b=>b.currency==='USD');
-  const tot = pkr.reduce((s,b)=>s+num(b.amount),0), rec = pkr.reduce((s,b)=>s+num(b.received),0);
-  const totU = usd.reduce((s,b)=>s+num(b.amount),0), recU = usd.reduce((s,b)=>s+num(b.received),0);
+  const T = sum2(ex, b=>num(b.amount)), C = sum2(ex, b=>num(b.received)), pct = T.pkr>0 ? Math.round(C.pkr/T.pkr*100) : 0;
   const days = Math.ceil((UI.parseDate(st.eventStart) - UI.parseDate(today()))/864e5);
   const halls = HallMap.HALLS.map(h=>{ const occ = HallMap.occupancy(all,h), total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length; return {h,total,used,n:all.filter(b=>b.hall===h&&isExhibitor(b)).length}; });
   const posts = Store.all('post').filter(p=>p.date>=today()).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))).slice(0,6);
@@ -195,10 +201,11 @@ function viewDashboard(m){
     <div class="kpi hero"><div class="l">Expo opens in</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">${esc(st.eventDates)}</div></div>
     <a class="kpi" href="#exhibitors"><div class="l">Brands</div><div class="v">${ex.length}</div><div class="s">${ex.filter(b=>typeOf(b)==='Exhibitor').length} exhibitors · ${ex.filter(isSponsor).length} sponsors</div></a>
     <a class="kpi" href="#floor"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on the plans · ${sqm.toLocaleString()} SQM</div></a>
-    <div class="kpi dpay"><div class="l">Booth & sponsorship payments</div>
-      <div class="dpay-r"><div><b>${money(rec)}</b><span>received</span></div><div class="due"><b>${money(tot-rec)}</b><span>still to collect</span></div></div>
-      <div class="bar"><i style="width:${tot>0?Math.min(100,Math.round(rec/tot*100)):0}%"></i></div>
-      <div class="s">${tot>0?Math.round(rec/tot*100):0}% of ${money(tot)}${totU?` · plus ${money(totU,'USD')} (${money(recU,'USD')} received)`:''}</div></div>
+    <div class="kpi dpay"><div class="l">Total value · booths & sponsorship</div>
+      <div class="tot2"><b>${money(T.pkr)}</b><b>${money(T.usd,'USD')}</b></div>
+      <div class="bar"><i style="width:${Math.min(100,pct)}%"></i></div>
+      <div class="dpay-r"><div><span>Received (${pct}%)</span><b>${money(C.pkr)}</b><small>${money(C.usd,'USD')}</small></div><div class="due"><span>Still to collect</span><b>${money(T.pkr-C.pkr)}</b><small>${money(T.usd-C.usd,'USD')}</small></div></div>
+      <div class="s">${T.u?`Booked as ${money(T.p)} + ${money(T.u,'USD')}. `:''}1 USD = ${usdRate()} PKR (${esc(fmtShort(st.usdRateDate))})${can('settings')||Store.me.role==='admin'?' · <button class="lnk in" id="rate">Change rate</button>':''}</div></div>
   </div>
   <div class="dash-grid"><div>
     <div class="panel"><div class="panel-h"><h2>Hall occupancy</h2><a class="btn sm" href="#floor">${icon('map')}Open plans</a></div>
@@ -219,6 +226,7 @@ function viewDashboard(m){
       ${recent.map(x=>`<div class="small" style="padding:6px 0;border-bottom:1px solid #eef1ea"><b>${esc(x.name||x.title||(x.type?Docs.TYPES[x.type]?.label+' '+(x.data?.number||''):'')||'Item')}</b> <span class="muted">updated ${esc(new Date(x.updatedAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}${x.updatedBy?' by '+esc(x.updatedBy):''}</span></div>`).join('') || '<div class="empty">No activity yet.</div>'}
     </div>
   </div></div>`;
+  $('#rate',m) && ($('#rate',m).onclick = rateModal);
   wireTop(m);
 }
 
@@ -673,7 +681,7 @@ function viewExhibitors(m){
     <input type="search" id="q" placeholder="Search brand, booth or contact" value="${esc(f.q)}">
     ${sp?`<select id="fsp" aria-label="Kind of sponsor">${[['sponsor','All sponsors'],['Booth sponsor','Booth sponsors'],['Other sponsor','Other sponsors (no booth)']].map(([c,n])=>`<option value="${c}" ${f.cat===c?'selected':''}>${n} (${cnt(c)})</option>`).join('')}</select>`:''}
     <button class="btn ${open?'on':''}" id="fbtn" aria-expanded="${!!open}">Filters${nf?` <em>${nf}</em>`:''}</button>
-    <span class="muted small">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths</span>
+    <span class="muted small xsum">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths${fin()?(t=>` · Total <b title="1 USD = ${usdRate()} PKR">${money(t.pkr)}</b> / <b>${money(t.usd,'USD')}</b>`)(sum2(l.filter(b=>b.status!=='Cancelled'), b=>num(b.amount))):''}</span>
   </div>
   ${open?`<div class="xfil">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
@@ -1019,7 +1027,7 @@ function viewSettings(m){
   m.innerHTML = topbar('Settings', `<button class="btn pri" id="ssave">Save settings</button>`) + `
   <div class="panel"><h2 style="margin-bottom:12px">Event</h2><div class="grid3">${inp('eventName','Event name')}${inp('eventShort','Short name (documents)')}${inp('eventDates','Dates (as printed)')}${inp('eventStart','First day','date')}${inp('eventEnd','Last day','date')}${inp('venue','Venue')}</div></div>
   <div class="panel"><h2 style="margin-bottom:12px">Organizer & signatories</h2><div class="grid3">${inp('orgName','Organization')}${inp('address','Address')}${inp('email','Email')}${inp('phone1','Phone 1')}${inp('phone2','Phone 2')}${inp('website','Website')}${inp('signName','Signatory name (invoice, booking form, contract)')}${inp('signTitle','Signatory title')}${inp('pmName','Project manager (confirmation letter)')}${inp('pmTitle','PM title')}${inp('pmPhone','PM phone')}</div></div>
-  <div class="panel"><h2 style="margin-bottom:12px">Bank & numbering</h2><div class="grid3">${inp('bankName','Bank')}${inp('accTitle','Account title')}${inp('accNo','Account no.')}${inp('iban','IBAN')}${inp('swift','SWIFT')}${inp('invoiceNext','Next invoice no.','number')}${inp('contractNext','Next contract no.','number')}${inp('boothSqm','SQM per booth','number')}</div></div>
+  <div class="panel"><h2 style="margin-bottom:12px">Bank & numbering</h2><div class="grid3">${inp('bankName','Bank')}${inp('accTitle','Account title')}${inp('accNo','Account no.')}${inp('iban','IBAN')}${inp('swift','SWIFT')}${inp('invoiceNext','Next invoice no.','number')}${inp('contractNext','Next contract no.','number')}${inp('boothSqm','SQM per booth','number')}${inp('usdRate','Dollar rate (PKR for 1 USD)','number')}</div></div>
   <div class="panel"><h2 style="margin-bottom:12px">Default terms</h2><div class="grid3">
     <label class="f">Invoice terms<textarea data-s="invoiceTerms" style="min-height:140px">${esc(st.invoiceTerms)}</textarea></label>
     <label class="f">Booking form terms<textarea data-s="bookingTerms" style="min-height:140px">${esc(st.bookingTerms)}</textarea></label>
@@ -1036,7 +1044,7 @@ function viewSettings(m){
   $$('[data-pk]',m).forEach(i=> i.addEventListener('input', ()=>{ patch.packages = {...(patch.packages||st.packages||{}), [i.dataset.pk]: i.value}; }));
   $$('[data-img]',m).forEach(i=> i.onchange = async e=>{ const f = e.target.files[0]; if(!f) return; await Store.saveSettings({...patch, [i.dataset.img]: await UI.readImage(f, i.dataset.img==='logo'?600:500)}); toast('Image saved'); });
   $$('[data-imgrm]',m).forEach(b=> b.onclick = async ()=>{ await Store.saveSettings({[b.dataset.imgrm]:''}); });
-  $('#ssave',m).onclick = async ()=>{ await Store.saveSettings(patch); toast('Settings saved'); };
+  $('#ssave',m).onclick = async ()=>{ if('usdRate' in patch) patch.usdRateDate = today(); await Store.saveSettings(patch); toast('Settings saved'); };
   $('#bx',m).onclick = ()=> UI.saveFile(new Blob([Store.exportAll()],{type:'application/json'}), `expo-backup-${today()}.json`);
   $('#bi',m).onchange = async e=>{ const f = e.target.files[0]; if(!f) return; try{ const n = await Store.importAll(await f.text()); toast(`Restored ${n} records`); }catch(err){ toast(err.message); } };
   $('#seed',m).onclick = async ()=>{ if(await confirmBox('Add the starter brands from the hall plans that are missing? Brands already in the list are not changed.','Load')){ const n = await Store.seed(); render(); toast(n+' brands added'); } };

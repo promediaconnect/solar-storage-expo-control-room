@@ -497,3 +497,11 @@ table.t .btn{vertical-align:middle}
 .xtabs button{flex:none}
 .xt td:nth-child(2){min-width:170px}
 @media(max-width:700px){.xt td:nth-child(2){min-width:135px}.xt td:first-child{min-width:150px}}
+
+.tot2{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;margin:2px 0 8px}
+.tot2 b{font:600 23px/1.25 Poppins;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dpay .dpay-r{margin:8px 0}.dpay-r b{font-size:17px}.dpay-r small{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dpay .bar{margin:0}
+.lnk.in{display:inline;padding:0;font-size:inherit}
+.xsum b{color:var(--ink);white-space:nowrap}
+@media(max-width:700px){.tot2 b{font-size:19px}.dpay-r b{font-size:15.5px}.xbar .xsum{margin-left:0;flex-basis:100%}}
