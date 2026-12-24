@@ -565,31 +565,42 @@ function brandModal(b, prefill){
 }
 
 // ================= FLOOR PLANS =================
+// brands whose booth / sponsorship money has come in, in full or in part (hidden from roles that can't see money)
+const paidBrands = () => brands().filter(b=>b.status!=='Cancelled' && num(b.received)>0);
+const paidOn = () => fin() && state.showPaid ? paidBrands().map(b=>b.id) : [];
 function viewFloor(m){
   const h = state.hall, all = brands(), occ = HallMap.occupancy(all, h);
   const list = all.filter(b=>b.hall===h).sort((a,b)=>a.name.localeCompare(b.name));
   const hlHere = list.filter(b=>state.hl.has(b.id)), hl = hlHere.map(b=>b.id);
   const total = HallMap.boothsOnPlan(h).length, used = HallMap.boothsOnPlan(h).filter(n=>occ[n]).length;
+  const paid = paidOn(), pOn = fin() && state.showPaid, inHall = pOn ? paidBrands().filter(b=>b.hall===h && boothCount(b)) : [], full = inHall.filter(b=>num(b.received)>=num(b.amount));
+  const odd = pOn ? list.filter(b=>statusOf(b)==='Confirmed' && b.kind!=='Feature' && !num(b.received)) : [];
+  const payTag = b => !pOn || !num(b.received) ? '' : num(b.received)>=num(b.amount) ? '<span class="tag pfull">Full</span>' : `<span class="tag ppart">Partial ${Math.round(num(b.received)/num(b.amount)*100)}%</span>`;
   m.innerHTML = topbar('Floor Plans', `<button class="btn" id="svg1" title="Vector file — opens in Adobe Illustrator">${icon('dl')}Hall ${h} vector (SVG)</button><button class="btn" id="jpg1">${icon('dl')}Hall ${h} JPG</button><button class="btn" id="pdf1">${icon('dl')}Hall ${h} PDF</button><button class="btn" id="pdfall">${icon('dl')}All halls PDF</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
   <div class="map-tools"><div class="seg">${HallMap.HALLS.map(x=>`<button data-h="${x}" class="${x===h?'on':''}">Hall ${x}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="free" ${state.showFree?'checked':''}>Highlight free booths</label>
     <label class="chk"><input type="checkbox" id="logos" ${state.showLogos?'checked':''}>Show logos instead of names</label>
+    ${fin()?`<label class="chk paidchk"><input type="checkbox" id="paidb" ${state.showPaid?'checked':''}><i></i>Show payment received</label>`:''}
     ${can('brand')?`<label class="chk" title="Click a booth to change its number"><input type="checkbox" id="ednum" ${state.editNums?'checked':''}>Edit booth numbers</label>`:''}
     <select id="hlpick" style="width:auto;min-height:32px;padding:4px 8px" title="Frame a brand in red, then download and send"><option value="">Highlight a brand…</option>${list.filter(b=>!state.hl.has(b.id) && parseBooths(b.booths).length).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select>
     ${hlHere.map(b=>`<span class="hlchip">${esc(b.name)}<button data-unhl="${esc(b.id)}" aria-label="Remove highlight">×</button></span>`).join('')}
     ${hlHere.length?`<button class="btn sm" id="hljpg">${icon('dl')}Download highlighted JPG</button><button class="btn sm" id="hlclr">Clear</button>`:''}
     <span class="spacer"></span><span class="muted small">${used}/${total} booths booked · ${total-used} free. ${state.editNums?'<b>Editing numbers:</b> click any booth to change its number.':can('brand')?'Click free booths to select, then assign. Click a brand to edit.':'Click a brand to view.'}</span></div>
+  ${pOn?`<div class="paidbar"><i></i><div><b>${inHall.length} brand${inHall.length===1?'':'s'} in Hall ${h} ${inHall.length===1?'has':'have'} paid</b> · ${full.length} in full, ${inHall.length-full.length} partly · ${inHall.reduce((t,b)=>t+boothCount(b),0)} booths in dark green${odd.length?`<small>Confirmed but no received amount written, so not green: ${odd.map(b=>`<button class="lnk in" data-odd="${esc(b.id)}">${esc(b.name)}</button>`).join(', ')}</small>`:''}</div><span class="spacer"></span><button class="btn sm" id="pjpg">${icon('dl')}Hall ${h} JPG</button><button class="btn sm" id="ppdf">${icon('dl')}All halls PDF</button></div>`:''}
   <div class="map-side"><div>
-    <div class="map-box"><div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl})}</div>${can('brand')?`<button class="map-ed" id="ledit" title="Edit layout: move, resize, split or merge booth blocks" aria-label="Edit layout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Edit layout</span></button>`:''}<button class="map-fs" id="fullmap2" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+    <div class="map-box"><div class="map-wrap" id="mapw">${HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl, paid:paidOn()})}</div>${can('brand')?`<button class="map-ed" id="ledit" title="Edit layout: move, resize, split or merge booth blocks" aria-label="Edit layout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Edit layout</span></button>`:''}<button class="map-fs" id="fullmap2" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
     <div class="legend"><span><i style="background:#c4dea4"></i>Under mezzanine stall</span><span><i style="background:#f7e76e"></i>3×3 meter stall</span><span><i style="background:#fff"></i>Free booth (when highlighted)</span><span><i style="background:#ffb27a"></i>Selected</span><span><i style="background:#ff9b8a"></i>Double-booked</span><span>Sponsor tags (TITLE, PLATINUM, DIAMOND, GOLD) are added under the brand automatically.</span></div>
     <div id="selbar"></div>
   </div>
   <div class="panel mini-list"><div class="panel-h"><h3>Hall ${h} brands (${list.length})</h3></div>
-    ${list.map(b=>{ const c = HallMap.boothCheck(b, all); return `<div class="it" data-id="${esc(b.id)}">${logoHTML(b)}<div style="flex:1"><div class="bname">${esc(b.name)} ${tierTag(b)}</div><div class="small muted">${esc(b.booths||'no booths')} ${c.onMap?'':'<span class="tag offmap">off plan</span>'} ${c.clash.length?'<span class="tag st-Cancelled">clash</span>':''}</div></div></div>`; }).join('') || '<div class="empty">No brands in this hall yet.</div>'}
+    ${list.map(b=>{ const c = HallMap.boothCheck(b, all); return `<div class="it" data-id="${esc(b.id)}">${logoHTML(b)}<div style="flex:1"><div class="bname">${esc(b.name)} ${tierTag(b)} ${payTag(b)}</div><div class="small muted">${esc(b.booths||'no booths')} ${c.onMap?'':'<span class="tag offmap">off plan</span>'} ${c.clash.length?'<span class="tag st-Cancelled">clash</span>':''}</div></div></div>`; }).join('') || '<div class="empty">No brands in this hall yet.</div>'}
   </div></div>`;
   wireTop(m);
   $$('.seg button', m).forEach(b=> b.onclick = ()=>{ state.hall=b.dataset.h; state.sel.clear(); render(); });
   $('#free',m).onchange = e => { state.showFree = e.target.checked; render(); };
+  $('#paidb',m) && ($('#paidb',m).onchange = e => { state.showPaid = e.target.checked; render(); });
+  $$('[data-odd]',m).forEach(x=> x.onclick = ()=> brandModal(Store.get('brand', x.dataset.odd)));
+  $('#pjpg',m) && ($('#pjpg',m).onclick = ()=> $('#jpg1',m).click()); $('#ppdf',m) && ($('#ppdf',m).onclick = ()=> mapPDF(HallMap.HALLS));
   $('#logos',m).onchange = e => { state.showLogos = e.target.checked; render(); };
   $('#fullmap2',m).onclick = ()=> fullMap(h, hl);
   $('#ledit',m) && ($('#ledit',m).onclick = ()=> window.openLayoutEditor(h));
@@ -606,7 +617,7 @@ function viewFloor(m){
     const o = occ[n]; if(o){ brandModal(o[0]); return; }
     if(!can('brand')) return;
     state.sel.has(n) ? state.sel.delete(n) : state.sel.add(n);
-    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl}); selbar();
+    $('#mapw',m).innerHTML = HallMap.svg({hall:h, brands:all, selected:state.sel, showFree:state.showFree, showLogos:state.showLogos, highlight:hl, paid:paidOn()}); selbar();
   });
   const selbar = () => {
     const el = $('#selbar', m); const arr = [...state.sel];
@@ -624,9 +635,9 @@ function viewFloor(m){
   selbar();
   $('#pdf1',m).onclick = ()=> mapPDF([h], hl);
   $('#svg1',m).onclick = async ()=>{ toast('Building vector file…');
-    try{ await UI.saveFile(await HallMap.exportSVG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'svg')); }catch(e){ console.error(e); toast('Vector export failed: '+e.message); } };
+    try{ await UI.saveFile(await HallMap.exportSVG(h, brands(), {showLogos:state.showLogos, highlight:hl, paid:paidOn()}), planName(h, hl, 'svg')); }catch(e){ console.error(e); toast('Vector export failed: '+e.message); } };
   $('#jpg1',m).onclick = async ()=>{ toast('Building image…');
-    try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:hl}), planName(h, hl, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
+    try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:hl, paid:paidOn()}), planName(h, hl, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); } };
   $('#pdfall',m).onclick = ()=> mapPDF(HallMap.HALLS);
 }
 // Full-screen floor plan with zoom and pan (wheel / pinch / buttons, drag to move)
@@ -640,7 +651,7 @@ function fullMap(h, hl){
   const view = ov.querySelector('.fmap-view'), inner = ov.querySelector('.fmap-in');
   const apply = () => { inner.style.transform = `translate(${x}px,${y}px) scale(${k})`; };
   const fit = () => { k = 1; x = 0; y = 0; apply(); };
-  const draw = () => { inner.innerHTML = HallMap.svg({hall, brands:brands(), showFree:state.showFree, showLogos:state.showLogos, highlight: hall===h ? hl : []});
+  const draw = () => { inner.innerHTML = HallMap.svg({hall, brands:brands(), showFree:state.showFree, showLogos:state.showLogos, highlight: hall===h ? hl : [], paid:paidOn()});
     const sv = inner.querySelector('svg'); sv.removeAttribute('width'); sv.removeAttribute('height');
     const [, H] = HallMap.SZ(hall), vw = view.clientWidth - 24, vh = view.clientHeight - 24, sc = Math.min(vw/1600, vh/H);
     sv.style.width = 1600*sc+'px'; sv.style.height = H*sc+'px';
@@ -695,15 +706,15 @@ function boothNumModal(h, cur){
     }});
 }
 const planName = (h, ids, ext) => { const names = ids.map(id=>Store.get('brand',id)?.name).filter(Boolean).map(n=>n.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,''));
-  return `Solar-Storage-2027-Hall-${h}${names.length?'-'+names.join('-'):''}.${ext}`; };
+  return `Solar-Storage-2027-Hall-${h}${names.length?'-'+names.join('-'):''}${paidOn().length?'-Payments':''}.${ext}`; };
 async function highlightJPG(h, ids){
   toast('Building highlighted plan…');
   try{ await UI.saveFile(await HallMap.exportJPG(h, brands(), {showLogos:state.showLogos, highlight:ids}), planName(h, ids, 'jpg')); }catch(e){ console.error(e); toast('Image failed: '+e.message); }
 }
 async function mapPDF(halls, hl=[]){
   toast('Building PDF…');
-  try{ const blob = await HallMap.exportPDF(halls, brands(), {showLogos:state.showLogos, withList:true, highlight:hl});
-    await UI.saveFile(blob, halls.length>1 ? 'Solar-Storage-2027-All-Halls.pdf' : planName(halls[0], hl, 'pdf'));
+  try{ const blob = await HallMap.exportPDF(halls, brands(), {showLogos:state.showLogos, withList:true, highlight:hl, paid:paidOn()});
+    await UI.saveFile(blob, halls.length>1 ? `Solar-Storage-2027-All-Halls${paidOn().length?'-Payments':''}.pdf` : planName(halls[0], hl, 'pdf'));
   }catch(e){ console.error(e); toast('PDF failed: '+e.message); }
 }
 

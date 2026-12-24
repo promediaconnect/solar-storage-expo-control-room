@@ -639,3 +639,9 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 .fstat button.on[data-st=Prospect]{border-color:#3b7dd8;background:#edf4fe}
 @media(max-width:700px){.fstat{grid-template-columns:1fr 1fr}}
 [hidden]{display:none!important}
+
+/* floor plan: payment received */
+.paidchk i,.paidbar>i{width:15px;height:15px;border-radius:4px;background:#0b5a28;flex:none}
+.paidbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#e9f4e6;border:1px solid #bcd9b6;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+.paidbar small{display:block;color:#6b5000;font-size:13px;margin-top:2px}.paidbar .lnk{font-size:13px}
+.tag.pfull{background:#0b5a28;color:#fff}.tag.ppart{background:#d5ead1;color:#0b5a28}

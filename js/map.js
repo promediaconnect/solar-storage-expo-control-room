@@ -81,13 +81,15 @@ const CELL = {g:'#c5dfa6', y:'#f8e76f'};
 const TAG = {Title:['TITLE','#e53935','middle'], Platinum:['PLATINUM','#2e9b3a','end'], Diamond:['DIAMOND','#2e9b3a','start'], Gold:['GOLD','#c08a00','start'], Silver:['SILVER','#7b8591','start']};
 function blockCells([bx,by,bw,bh,grid]){ const out=[]; grid.forEach((row,ri)=>{ const cw=bw/row.length, ch=bh/grid.length; row.forEach((n,ci)=> out.push({n:String(n).toUpperCase(), raw:String(n), x:bx+ci*cw, y:by+ri*ch, w:cw, h:ch, ri, ci, rows:grid.length, cols:row.length})); }); return out; }
 function svg(opts){
-  const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS='', highlight=[]} = opts;
+  const {hall, brands, selected=new Set(), showFree=false, showLogos=false, bg, fontCSS='', highlight=[], paid=[]} = opts;
   const [, H] = SZ(hall), occ = occupancy(brands, hall), printed = PRINTED[hall];
   const blocks = window.HALL_BLOCKS[hall]||[], masks = window.HALL_MASKS?.[hall]||[];
+  // booths whose brand has paid, in full or in part, are drawn dark green with white text
+  const paidIds = new Set(paid), isPaid = n => (occ[n]||[]).some(b=>paidIds.has(b.id));
   const live = brands.filter(b=>b.hall===hall && b.status!=='Cancelled');
   const dirty = VECTOR ? blocks.map(()=>true) : blocks.map(bl => blockCells(bl).some(c=>{
     const o = occ[c.n], p = printed[c.n];
-    if(o && o.length>1) return true;
+    if((o && o.length>1) || isPaid(c.n)) return true;
     const cur = o ? o[0] : null;
     if(!cur && !p) return false;
     if(!cur || !p) return true;
@@ -107,12 +109,12 @@ function svg(opts){
     s += `<rect x="${bx+2.5}" y="${by+3}" width="${bw}" height="${bh}" fill="#000" opacity=".22" filter="url(#bblur)"/>`;
     s += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${CELL[kind]}" stroke="#2f2f2f" stroke-width="1.4"/>`;
     blockCells(bl).forEach(c=>{
-      s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none" stroke="#2f2f2f" stroke-width="0.8"/>`;
+      s += `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="${isPaid(c.n)?'#0b5a28':'none'}" stroke="${isPaid(c.n)?'#7fb08c':'#2f2f2f'}" stroke-width="0.8"/>`;
       const fs = Math.max(8, Math.min(13.5, c.w/2.7, c.h/2.7)); let ty, anchor='middle', tx=c.x+c.w/2;
       if(c.rows===1 || c.ri===0) ty = c.y+fs+1; else if(c.ri===c.rows-1) ty = c.y+c.h-4; else ty = c.y+c.h/2+fs/2.8;
       if(kind==='y' && c.cols===2 && c.rows>2){ anchor = c.ci===0?'start':'end'; tx = c.ci===0 ? c.x+4 : c.x+c.w-4; }
       const label = /^\d$/.test(c.raw) ? c.raw.padStart(2,'0') : c.raw;
-      s += `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${fs.toFixed(1)}" fill="#1d1d1d" font-family="Inter, Arial, sans-serif">${esc(label)}</text>`;
+      s += `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${fs.toFixed(1)}" fill="${isPaid(c.n)?'#fff':'#1d1d1d'}" font-family="Inter, Arial, sans-serif">${esc(label)}</text>`;
     });
   });
   // names for brands in redrawn blocks
@@ -125,6 +127,7 @@ function svg(opts){
       s += `<g pointer-events="none">`;
       if(showLogos && b.logo){
         const pad = Math.min(w,h)*0.14;
+        if(paidIds.has(b.id)) s += `<rect x="${x0+pad*0.8}" y="${y0+pad*0.8}" width="${w-pad*1.6}" height="${h-pad*1.6}" rx="4" fill="#fff"/>`;
         s += `<image href="${esc(b.logo)}" xlink:href="${esc(b.logo)}" x="${x0+pad}" y="${y0+pad}" width="${w-pad*2}" height="${h-pad*2}" preserveAspectRatio="xMidYMid meet"/>`;
       } else {
         const L = vertical ? h : w, T = vertical ? w : h;
@@ -133,7 +136,7 @@ function svg(opts){
         const lh = fs*1.05, rot = vertical ? (cx < 800 ? -90 : 90) : 0;
         s += `<g transform="translate(${cx} ${cy})${rot?` rotate(${rot})`:''}">`;
         lines.forEach((l,i)=>{ const y = (i-(lines.length-1)/2)*lh + fs*0.35;
-          s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${(b.labelBold?fs*0.94:fs).toFixed(1)}" font-weight="${b.labelBold?700:500}" fill="#111" font-family="Montserrat, Poppins, Arial, sans-serif">${esc(l)}</text>`; });
+          s += `<text x="0" y="${y.toFixed(1)}" text-anchor="middle" font-size="${(b.labelBold?fs*0.94:fs).toFixed(1)}" font-weight="${b.labelBold?700:500}" fill="${paidIds.has(b.id)?'#fff':'#111'}" font-family="Montserrat, Poppins, Arial, sans-serif">${esc(l)}</text>`; });
         s += `</g>`;
       }
       s += `</g>`;
@@ -191,34 +194,34 @@ async function inlineLogos(brands, showLogos){
   }));
 }
 // One hall as an editable vector file (SVG: opens in Adobe Illustrator, Inkscape, browsers)
-async function exportSVG(h, brands, {showLogos=false, highlight=[]}={}){
+async function exportSVG(h, brands, {showLogos=false, highlight=[], paid=[]}={}){
   brands = await inlineLogos(brands, showLogos);
   const [, H] = SZ(h);
   const base = await (await fetch(IMG[h])).text();
   const inner = base.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  const live = svg({hall:h, brands, showLogos, highlight, bg:'data:,', fontCSS: await embedFonts()});
+  const live = svg({hall:h, brands, showLogos, highlight, paid, bg:'data:,', fontCSS: await embedFonts()});
   const liveInner = live.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace(/<image href="data:," [^>]*\/>/, '');
   const out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W*3}" height="${H*3}"><g id="plan">${inner}</g><g id="booths">${liveInner.replace(/<rect class="cell"[^>]*fill="transparent"[^>]*\/>/g,'')}</g></svg>`;
   return new Blob([out], {type:'image/svg+xml'});
 }
 
 // One hall as a high-resolution JPG image
-async function exportJPG(h, brands, {showLogos=false, highlight=[]}={}){
+async function exportJPG(h, brands, {showLogos=false, highlight=[], paid=[]}={}){
   brands = await inlineLogos(brands, showLogos);
   const H = SZ(h)[1];
-  const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
+  const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, paid, bg: await bgData(h), fontCSS: await embedFonts()}), 3, H);
   return await new Promise(res=> c.toBlob(res, 'image/jpeg', 0.93));
 }
 
 // halls: ['1'] or ['1','2','3']; withList: add exhibitor list pages
-async function exportPDF(halls, brands, {showLogos=false, withList=true, highlight=[]}={}){
+async function exportPDF(halls, brands, {showLogos=false, withList=true, highlight=[], paid=[]}={}){
   brands = await inlineLogos(brands, showLogos);
   const { jsPDF } = window.jspdf; const pdf = new jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
   const pw=297, ph=210; let first = true;
   for(const h of halls){
     if(!first) pdf.addPage(); first=false;
     const H = SZ(h)[1];
-    const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, bg: await bgData(h), fontCSS: await embedFonts()}), 2.5, H);
+    const c = await svgToCanvas(svg({hall:h, brands, showLogos, highlight, paid, bg: await bgData(h), fontCSS: await embedFonts()}), 2.5, H);
     const k = Math.min(pw/W, ph/H), iw=W*k, ih=H*k;
     pdf.addImage(c.toDataURL('image/jpeg', .9), 'JPEG', (pw-iw)/2, (ph-ih)/2, iw, ih);
   }
