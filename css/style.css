@@ -580,11 +580,9 @@ table.t .btn{vertical-align:middle}
 .more-d>summary span{color:var(--muted);font-size:13px}.more-d[open]>summary{margin-bottom:12px}.more-d .wide{grid-column:1/-1}
 .modal-b .fc>h3{margin:0}
 .blist{display:grid;gap:8px}.blist>div{display:flex;align-items:center;gap:12px}.blist b,.blist input{flex:1}.blist .bn{width:26px;height:26px;border-radius:50%;background:#e9f3e5;color:var(--green);display:grid;place-items:center;font-size:13px;font-weight:600;flex:none}.blist .ba{white-space:nowrap;font-size:13.5px}
-.stats{display:flex;flex-wrap:wrap;gap:8px 40px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:15px 22px;margin-bottom:14px}
-.stats b{display:block;font:600 22px/1.25 Poppins}.stats span{color:var(--muted);font-size:13.5px}
 .warn{background:#fff0bd;color:#6b5000;border-radius:99px;padding:4px 12px;font-weight:500}
 .dall{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}.dall span{margin-right:auto;font-weight:500}.dall b{font:600 16px Poppins}
-@media(max-width:700px){.pick{grid-template-columns:1fr}.pick button{display:flex;justify-content:space-between;align-items:center}.stats{padding:13px 16px;gap:10px 26px}.stats b{font-size:18px}.more-d .grid2{grid-template-columns:1fr}.blist>div{flex-wrap:wrap}.blist input{flex:1 1 70%}}
+@media(max-width:700px){.pick{grid-template-columns:1fr}.pick button{display:flex;justify-content:space-between;align-items:center}.more-d .grid2{grid-template-columns:1fr}.blist>div{flex-wrap:wrap}.blist input{flex:1 1 70%}}
 .xt th:has(>input[type=checkbox]),.xt td:has(>input[type=checkbox]){width:44px;min-width:44px!important}
 
 /* brand pop-up: overview of everything the brand has */
@@ -612,7 +610,20 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 @media(max-width:700px){.amt{grid-template-columns:1fr 1fr}.lpay{grid-template-columns:1fr 1fr}.ot dl{grid-template-columns:1fr 1fr 1fr}.ot dd{white-space:normal}}
 
 .dx .dxr em{display:block;font-style:normal;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
-.stats b{font-size:19px}.stats{gap:8px 32px}
 .sptbl{min-width:1040px}
 .sptbl th:nth-child(1){width:78px}.sptbl th:nth-child(2){width:auto}.sptbl th:nth-child(3){width:52px}.sptbl th:nth-child(4){width:128px}.sptbl th:nth-child(5){width:56px}.sptbl th:nth-child(6){width:108px}
 .sptbl th.num:nth-child(7),.sptbl th.num:nth-child(8),.sptbl th.num:nth-child(9){width:122px}.sptbl th:nth-last-child(-n+2){width:66px}
+
+/* summary card on Buses, OOH and Gifting */
+.sumc{display:grid;grid-template-columns:minmax(210px,auto) minmax(0,1fr);background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:16px}
+.sum-n{background:var(--green);color:#fff;display:flex;align-items:center;gap:16px;padding:20px 28px 20px 22px}
+.sum-n>svg{width:44px;height:44px;padding:10px;border-radius:12px;background:#ffffff1f;color:var(--sun);flex:none}
+.sum-n b{font:700 38px/1 Poppins;margin-right:8px}.sum-n span{font-weight:600;font-size:15px}.sum-n small{display:block;color:#d3e7d3;font-size:13.5px;margin-top:6px}
+.sum-m{padding:17px 26px 14px}
+.sum-f{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px;margin-bottom:13px}
+.sum-f span{display:block;color:var(--muted);font-size:13.5px}.sum-f b{display:block;font:600 23px/1.3 Poppins;font-variant-numeric:tabular-nums;white-space:nowrap}.sum-f small{color:var(--muted);font-size:13.5px}
+.sum-f .in b{color:#1f7a34}.sum-f .out b{color:#a83217}
+.sum-b{height:9px;border-radius:99px;background:#f0d9d2;overflow:hidden}.sum-b i{display:block;height:100%;background:#2f8a3e;border-radius:99px}
+.sum-p{display:block;margin-top:6px;color:var(--muted);font-size:13px}
+@media(max-width:1150px){.sum-f b{font-size:18px}.sum-n{padding:18px}}
+@media(max-width:700px){.sumc{grid-template-columns:1fr}.sum-n{padding:15px 18px}.sum-n b{font-size:30px}.sum-m{padding:14px 18px}.sum-f{grid-template-columns:1fr 1fr}.sum-f>div:first-child{grid-column:1/-1}}

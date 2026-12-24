@@ -42,10 +42,15 @@ const A_ = r => num(r.amount), R_ = r => num(r.received), B_ = r => num(r.amount
 const moneyCells = list => { const a = tot(list,A_), r = tot(list,R_), b = tot(list,B_), has = a.pkr || r.pkr, neg = b.p<0 || b.u<0;
   return `<td class="num">${show(a)}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u),pkr:Math.abs(b.pkr)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
 const MONEYH = '<th class="num">Amount</th><th class="num">Received</th><th class="num">Balance</th>';
-// page totals: one figure in rupees, the same value in dollars small under it
-const moneyStats = list => [['Amount',A_],['Received',R_],['Balance',B_]].map(([l,get])=>{ const t = tot(list,get); return [money(t.pkr), `${l} · ${money(t.usd,'USD')}`]; });
+// page summary: how many on the left; amount, received, balance on the right with a bar for what has come in
+const summary = (ic, n, word, facts, list) => { const [a,r,b] = [A_,R_,B_].map(g=>tot(list,g)), pc = a.pkr>0 ? Math.max(0, Math.round(r.pkr/a.pkr*100)) : 0;
+  const fig = (l, t, c) => `<div class="${c}"><span>${l}</span><b>${money(t.pkr)}</b><small>${money(t.usd,'USD')}</small></div>`;
+  return `<section class="sumc"><div class="sum-n">${icon(ic)}<div><b>${n}</b><span>${word}</span><small>${facts}</small></div></div>
+    <div class="sum-m"><div class="sum-f">${fig('Amount',a,'')}${fig('Received',r,'in')}${fig('Balance',b,'out')}</div><div class="sum-b" role="img" aria-label="${pc}% received"><i style="width:${Math.min(100,pc)}%"></i></div><small class="sum-p">${a.pkr ? `${pc}% received` : 'No amounts yet'}</small></div></section>`; };
 // shares one received amount over several bookings: fills each one up, the last takes any extra
 const spread = (total, amounts) => { let left = total; return amounts.map((a,i)=>{ const x = i===amounts.length-1 ? left : Math.min(left, a||0); left -= x; return x; }); };
+const designTag = d => d ? `<span class="tag ${d==='Installed'||d==='Printed'?'st-Confirmed':d==='Removed'?'st-Lead':'st-Booked'}">${esc(d)}</span>` : '<span class="muted small">—</span>';
+
 // ---- the booking form: who, how many, who pays. Everything else sits closed under "More details".
 const card = (title, inner) => `<section class="fc"><h3>${title}</h3>${inner}</section>`;
 const whoCard = (r, free) => card('Who is it for?', `<input id="who" list="dl-who" autocomplete="off" aria-label="Brand or client name" value="${esc(clientName(r))}" placeholder="${free?'Type the brand name, or leave empty if not booked yet':'Type the brand name'}"><datalist id="dl-who">${A.brands().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${esc(b.name)}">`).join('')}</datalist><div id="whoS" class="small" aria-live="polite"></div>`);
@@ -257,7 +262,7 @@ function viewOOH(m){
   const clients = Object.values(byClient).sort((a,b)=>b.sites.length-a.sites.length);
   const open = all.filter(r=>isBooked(r) && noLoc(r)).length, cl = clients.filter(c=>!q || `${c.name} ${c.sites.map(x=>x.location).join(' ')}`.toLowerCase().includes(q));
   m.innerHTML = A.topbar('OOH / Billboards', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="imp">Import a list (Excel)</button><button id="bulk">Paste many sites</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add billboards</button>`:'')) +
-  stats([[booked.length,'billboards booked'],[clients.length,'clients'],[foc.length,'given free'],...moneyStats(booked)]) + `
+  summary('board', booked.length, `billboard${booked.length===1?'':'s'} booked`, `${clients.length} client${clients.length===1?'':'s'} · ${foc.length} given free`, booked) + `
   <div class="xtabs"><button data-ov="client" class="${view==='client'?'on':''}">By client <em>${clients.length}</em></button><button data-ov="site" class="${view==='site'?'on':''}">All sites <em>${all.length}</em></button></div>
   <div class="xbar"><input type="search" id="q" placeholder="Search client or location" value="${esc(f.q)}">
     ${view==='site'?`<select id="fs" aria-label="Status"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>Booked</option></select>
@@ -328,7 +333,7 @@ function listModal(kind, ids, name, pre){
 window.Bookings = { add:(kind, pre)=> ({bus:busModal, ooh:siteModal, gift:giftModal})[kind](null, pre), open:(kind, list, name, pre)=> list.length===1 ? ({bus:busModal, ooh:siteModal, gift:giftModal})[kind](list[0]) : listModal(kind, list.map(r=>r.id), name, pre) };
 const menu = inner => `<details class="menu"><summary class="btn">More</summary><div>${inner}</div></details>`;
 const some = (list, k) => list.some(r=>r[k]);
-const stats = arr => `<div class="stats">${arr.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+
 
 // ================= BUSES =================
 function busModal(bus, pre){
@@ -355,7 +360,7 @@ function viewBuses(m){
   const total = all.reduce((t,r)=>t+num(r.buses),0), foc = all.filter(r=>(r.billing||'').startsWith('FOC')).reduce((t,r)=>t+num(r.buses),0);
   const xc = cols('busCols'), ed = A.can('ooh');
   m.innerHTML = A.topbar('Buses', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add buses</button>`:'')) +
-  stats([[total,'buses booked'],[new Set(all.map(clientName)).size,'clients'],[foc,'given free'],...moneyStats(all)]) + `
+  summary('bus', total, `bus${total===1?'':'es'} booked`, (n=>`${n} client${n===1?'':'s'} · ${foc} given free`)(new Set(all.map(clientName)).size), all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client" value="${esc(f.q)}">
     <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select>
     <span class="muted small">${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
@@ -407,7 +412,7 @@ function viewGifting(m){
   const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
   const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
   m.innerHTML = A.topbar('Gifting', menu(`<button id="xls">Download Excel</button>${ed?`<button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting</button>`:'')) +
-  stats([[units.toLocaleString(),'gift items'],[new Set(all.map(clientName)).size,'clients'],[delivered.toLocaleString(),'delivered'],...moneyStats(all)]) + `
+  summary('gift', units.toLocaleString(), `gift item${units===1?'':'s'}`, (n=>`${n} client${n===1?'':'s'} · ${delivered.toLocaleString()} delivered`)(new Set(all.map(clientName)).size), all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">
     <select id="fs" aria-label="Status"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
     <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select></div>
