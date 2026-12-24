@@ -9,7 +9,7 @@ const app = document.getElementById('app');
 const NAV = [
   {id:'dashboard', label:'Dashboard', ic:'dash', roles:['admin','expo','forms','social']},
   {id:'floor', label:'Floor Plans', ic:'map', roles:['admin','expo','forms','design','social']},
-  {id:'exhibitors', label:'Exhibitors, Booths & Sponsors', ic:'list', roles:['admin','expo','forms','design','social']},
+  {id:'exhibitors', label:'Exhibitors, Booths & Sponsors', ic:'store', roles:['admin','expo','forms','design','social']},
   {id:'sponsors', label:'Sponsors', ic:'star', roles:['admin','expo','forms','design']},
   {id:'onboarding', label:'Onboarding & Reveals', ic:'check', roles:['admin','expo','social','design']},
   {id:'branding', label:'Branding & Videos', ic:'brush', roles:['admin','expo','design','social']},
@@ -44,7 +44,7 @@ const boothCount = b => parseBooths(b.booths).length;
 const sqmOf = b => num(b.sqm) || boothCount(b)*S().boothSqm;
 const isExhibitor = b => b.kind!=='Feature' && b.status!=='Cancelled';
 const pipeDone = b => PIPE.filter(([k])=>b.pipe?.[k]?.done).length;
-const logoHTML = b => b.logo ? `<img class="logo-sm" src="${esc(b.logo)}" alt="">` : `<div class="logo-ph" style="background:${HallMap.TIER[HallMap.tierOf(b)].stroke}">${esc((b.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase())}</div>`;
+const logoHTML = b => b.logo ? `<img class="logo-sm" src="${esc(b.logo)}" alt="">` : `<div class="logo-ph" style="--c:${HallMap.TIER[HallMap.tierOf(b)].stroke}">${esc((b.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase())}</div>`;
 const tierTag = b => b.sponsor && b.sponsor!=='None' ? `<span class="tag ${esc(b.sponsor)}">${esc(b.sponsor)}</span>` : '';
 
 // ================= LOGIN =================
@@ -112,8 +112,8 @@ function start(){
   const nav = NAV.filter(n=>n.roles.includes(me.role));
   app.innerHTML = `<div class="shell"><aside class="side" id="side">
     <div class="brand"><img src="${esc(S().logo||ASSET('assets/logo.png'))}" alt=""><b>Expo Control Room<br><span style="font-weight:400;color:#bcd3bc">${esc(S().eventDates)}</span></b></div>
-    ${navHTML(nav)}
-    <div class="who"><b>${esc(me.name)}</b><span class="role">${esc(Store.ROLES[me.role]?.label||me.role)}</span><br><div class="row" style="gap:6px"><button class="btn sm" id="chpw" style="background:transparent;color:#dfe9df;border-color:#ffffff33">Change password</button><button class="btn sm" id="logout" style="background:transparent;color:#dfe9df;border-color:#ffffff33">${icon('logout')}Sign out</button></div></div>
+    <nav class="navs" aria-label="Main">${navHTML(nav)}</nav>
+    <div class="who"><div class="who-n"><i>${esc((me.name||'?').trim()[0].toUpperCase())}</i><span><b>${esc(me.name)}</b><small>${esc(Store.ROLES[me.role]?.label||me.role)}${Store.LIVE?' · <em>Live</em>':''}</small></span></div><div class="who-b"><button id="chpw">Change password</button><button id="logout">${icon('logout')}Sign out</button></div></div>
   </aside><main class="main" id="main"></main></div>`;
   $('#chpw').onclick = ()=> setPasswordModal();
   $('#logout').onclick = async()=>{ await Store.logout(); location.hash=''; renderLogin(); };
@@ -121,7 +121,7 @@ function start(){
   go(location.hash.slice(1));
 }
 // Side-panel groups: these pages sit under one heading that opens to show them all
-const NAV_GROUPS = [{id:'mkt', label:'Marketing & Reveals', ic:'star', items:['onboarding','reveal','logos','branding']}];
+const NAV_GROUPS = [{id:'mkt', label:'Marketing & Reveals', ic:'mega', items:['onboarding','reveal','logos','branding']}];
 const NAV_ORDER = ['dashboard','floor','exhibitors','sponsors','buses','ooh','gifting','documents','library','onboarding','reveal','logos','branding','social','team','settings'];
 const DOC_LINKS = [['invoice','Invoice'],['booking','Booking Form'],['contract','Contract'],['confirmation','Confirmation Letter']];
 function navHTML(nav){
@@ -143,13 +143,13 @@ function navHTML(nav){
 }
 function setGroup(el, open){ el.classList.toggle('open', open); el.querySelector('.navh').setAttribute('aria-expanded', open); }
 document.addEventListener('click', e=>{ const d = e.target.closest('.side a[data-doct]'); if(d){ state.docType = d.dataset.doct; state.docData = null; if(location.hash==='#documents'){ e.preventDefault(); go('documents'); } } });
-document.addEventListener('click', e=>{ const h = e.target.closest('.side .navh'); if(!h) return; const g = h.parentElement; setGroup(g, !g.classList.contains('open')); });
+document.addEventListener('click', e=>{ const h = e.target.closest('.side .navh'); if(!h) return; const g = h.parentElement, open = !g.classList.contains('open'); $$('.side .navg').forEach(x=> setGroup(x, x===g && open)); });
 function go(r){
   const me = Store.me; if(!me) return;
   const allowed = NAV.filter(n=>n.roles.includes(me.role)).map(n=>n.id);
   route = allowed.includes(r) ? r : allowed[0];
   $$('.side a.nav').forEach(a=>a.classList.toggle('on', a.dataset.r===route && (!a.dataset.doct || a.dataset.doct===state.docType)));
-  $$('.side .navg').forEach(g=>{ const has = !!g.querySelector(`a[data-r="${route}"]`); g.classList.toggle('has', has); if(has) setGroup(g, true); });
+  $$('.side .navg').forEach(g=>{ const has = !!g.querySelector(`a[data-r="${route}"]`); g.classList.toggle('has', has); setGroup(g, has); });
   $('#side')?.classList.remove('open');
   render();
 }
@@ -162,7 +162,7 @@ function render(){
   if(document.activeElement===document.body) window.scrollTo(0, keepScroll);
 }
 function topbar(title, actions=''){
-  return `<div class="topbar"><button class="btn burger" id="burger" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1>${actions}<span class="mode-pill ${Store.LIVE?'live':''}">${Store.LIVE?'Live · shared online':'Demo · this browser only'}</span></div>`;
+  return `<div class="topbar"><button class="btn burger" id="burger" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1>${actions}${Store.LIVE?'':'<span class="mode-pill">Demo · this browser only</span>'}</div>`;
 }
 function wireTop(m){ const b = $('#burger', m); if(b) b.onclick = ()=> $('#side').classList.toggle('open'); }
 
@@ -179,24 +179,25 @@ function viewDashboard(m){
   const recent = [...all, ...Store.all('doc'), ...Store.all('post')].filter(x=>x.updatedAt).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,7);
   const stepCount = (grp, k) => ex.filter(b=>b[grp]?.[k]?.done).length;
   m.innerHTML = topbar('Dashboard') + `
-  <div class="kpis">
-    <div class="kpi hero"><div class="l">Countdown</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">to ${esc(st.eventDates)}</div></div>
-    <div class="kpi"><div class="l">Exhibitors</div><div class="v">${ex.length}</div><div class="s">${all.filter(b=>b.sponsor&&b.sponsor!=='None'&&isExhibitor(b)).length} sponsors</div></div>
-    <div class="kpi"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on plans · ${sqm.toLocaleString()} SQM</div></div>
-    <div class="kpi"><div class="l">Contract value</div><div class="v">${money(tot)}</div><div class="s">${totU?money(totU,'USD')+' also':'all bookings'}</div></div>
-    <div class="kpi"><div class="l">Received</div><div class="v">${money(rec)}</div><div class="s">${recU?money(recU,'USD')+' also':''}</div></div>
-    <div class="kpi"><div class="l">Outstanding</div><div class="v" style="color:var(--red)">${money(tot-rec)}</div><div class="s">${totU?money(totU-recU,'USD')+' also':'balance due'}</div></div>
+  <div class="dtop">
+    <div class="kpi hero"><div class="l">Expo opens in</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">${esc(st.eventDates)}</div></div>
+    <a class="kpi" href="#exhibitors"><div class="l">Exhibitors</div><div class="v">${ex.length}</div><div class="s">${all.filter(b=>b.sponsor&&b.sponsor!=='None'&&isExhibitor(b)).length} are sponsors</div></a>
+    <a class="kpi" href="#floor"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on the plans · ${sqm.toLocaleString()} SQM</div></a>
+    <div class="kpi dpay"><div class="l">Booth & sponsorship payments</div>
+      <div class="dpay-r"><div><b>${money(rec)}</b><span>received</span></div><div class="due"><b>${money(tot-rec)}</b><span>still to collect</span></div></div>
+      <div class="bar"><i style="width:${tot>0?Math.min(100,Math.round(rec/tot*100)):0}%"></i></div>
+      <div class="s">${tot>0?Math.round(rec/tot*100):0}% of ${money(tot)}${totU?` · plus ${money(totU,'USD')} (${money(recU,'USD')} received)`:''}</div></div>
   </div>
   <div class="dash-grid"><div>
     <div class="panel"><div class="panel-h"><h2>Hall occupancy</h2><a class="btn sm" href="#floor">${icon('map')}Open plans</a></div>
-      ${halls.map(x=>`<div class="hallrow"><b>Hall ${x.h}</b><div class="bar"><i style="width:${x.total?Math.round(x.used/x.total*100):0}%"></i></div><span>${x.used}/${x.total} booths · ${x.n} brands</span></div>`).join('')}
+      ${halls.map(x=>`<div class="hallrow"><b>Hall ${x.h}</b><div class="bar"><i style="width:${x.total?Math.round(x.used/x.total*100):0}%"></i></div><span><b>${x.total?Math.round(x.used/x.total*100):0}%</b> ${x.used} of ${x.total} booths · ${x.n} brands</span></div>`).join('')}
       <div class="hallrow"><b>Other</b><div class="small muted">Booths not on a plan yet</div><span>${all.filter(b=>isExhibitor(b) && !HallMap.boothCheck(b,all).onMap).length} brands</span></div>
     </div>
     <div class="panel"><div class="panel-h"><h2>Onboarding & content progress</h2><a class="btn sm" href="#onboarding">Open tracker</a></div>
       ${[...PIPE.map(([k,l])=>[l,stepCount('pipe',k)]), ['Expo branding design made',stepCount('design','designed')], ['Brand video edited',stepCount('video','edited')]].map(([l,c])=>`<div class="hallrow" style="grid-template-columns:190px minmax(0,1fr) 70px"><b style="font-family:Inter;font-weight:500;font-size:13.5px">${l}</b><div class="bar"><i style="width:${ex.length?Math.round(c/ex.length*100):0}%"></i></div><span>${c}/${ex.length}</span></div>`).join('')}
     </div>
     <div class="panel"><div class="panel-h"><h2>Sponsors</h2><a class="btn sm" href="#sponsors">All sponsors</a></div>
-      ${SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t && b.status!=='Cancelled'); return `<div class="row" style="padding:6px 0;border-bottom:1px solid #eef1ea"><span class="tag ${t}" style="width:76px;text-align:center">${t}</span>${l.length?l.map(b=>`<span class="row" style="gap:6px">${logoHTML(b)}<b class="small">${esc(b.name)}</b></span>`).join(''):'<span class="muted small">None yet</span>'}</div>`; }).join('')}
+      ${SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t && b.status!=='Cancelled'); return `<div class="row" style="padding:6px 0;border-bottom:1px solid #eef1ea"><span class="tag ${t}" style="width:82px;text-align:center">${t}</span>${l.length?l.map(b=>`<span class="spchip">${logoHTML(b)}${esc(b.name)}</span>`).join(''):'<span class="muted small">None yet</span>'}</div>`; }).join('')}
     </div>
   </div><div>
     <div class="panel"><div class="panel-h"><h2>Coming up on social</h2><a class="btn sm" href="#social">Calendar</a></div>
@@ -640,8 +641,8 @@ function viewExhibitors(m){
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
-    ${sel('fs',[['any','All sponsors'],...SPONSORS.map(s=>[s,s])],f.sponsor,'All')}
-    ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'All')}
+    ${sel('fs',[['any','All sponsors'],...SPONSORS.map(s=>[s,s])],f.sponsor,'All brands')}
+    ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
     ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
@@ -674,7 +675,7 @@ function viewSponsors(m){
   const all = brands(), st = S();
   m.innerHTML = topbar('Sponsors') + SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t);
     return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${fin()&&st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
-    ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th>${fin()?'<th class="num">Amount</th><th class="num">Balance</th>':''}<th>Design</th><th>Video</th></tr></thead><tbody>
+    ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t sptbl"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th>${fin()?'<th class="num">Amount</th><th class="num">Balance</th>':''}<th>Design</th><th>Video</th></tr></thead><tbody>
     ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td>`:''}<td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">No '+t+' sponsor yet. Open a brand and set its sponsorship.</div>'}</div>`; }).join('');
   wireTop(m);
@@ -733,7 +734,7 @@ function viewOnboarding(m){
   <div class="kpis">${PIPE.map(([k,lab])=>`<div class="kpi"><div class="l">${lab}</div><div class="v">${done(k)}<span class="muted" style="font-size:15px"> / ${l.length}</span></div><div class="bar" style="margin-top:6px"><i style="width:${l.length?done(k)/l.length*100:0}%"></i></div></div>`).join('')}</div>
   ${trackerFilters(m,'oq')}
   <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>Brand</th><th>Hall · booths</th>${PIPE.map(([,lab])=>`<th class="c">${lab}</th>`).join('')}<th class="c">Progress</th></tr></thead><tbody>
-  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}<button class="btn sm" data-rv="${esc(b.id)}" style="margin-top:4px" title="Make the reveal post">Reveal post</button></td><td class="small">${b.hall==='Other'||!b.booths?'<span class="tag nobooth">No booth</span>':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
+  ${l.map(b=>`<tr><td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${tierTag(b)}<button class="lnk" data-rv="${esc(b.id)}" title="Make the reveal post">Reveal post</button></td><td class="small">${b.hall==='Other'||!b.booths?'<span class="tag nobooth">No booth</span>':'Hall '+esc(b.hall)}<br><span class="muted">${esc(b.booths)}</span></td>${PIPE.map(([k,lab])=>stepCell(b,'pipe',k,lab,ed)).join('')}<td class="c"><b>${pipeDone(b)}/4</b></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No brands.</div></td></tr>'}
   </tbody></table></div>`;
   wireTop(m); wireTrackerFilters(m,'oq'); wireSteps(m); $$('[data-rv]',m).forEach(x=> x.onclick = ()=> window.openReveal(x.dataset.rv));
 }
@@ -791,7 +792,7 @@ function viewSocial(m){
   const posts = Store.all('post'), f = state.filt;
   const vis = posts.filter(p=>(!f.status||p.status===f.status));
   const key = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  const cells = []; for(let i=0;i<42;i++){ const d = new Date(Y, M-1, 1-startDow+i); cells.push(d); if(i>=35 && d.getMonth()!==M-1) break; }
+  const cells = []; for(let i=0;i<Math.ceil((startDow+dim)/7)*7;i++) cells.push(new Date(Y, M-1, 1-startDow+i));
   const shift = k => { const d = new Date(Y, M-1+k, 1); state.calMonth = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); render(); };
   const bn = id => Store.get('brand', id)?.name || '';
   const listRows = [...vis].sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));

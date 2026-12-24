@@ -31,6 +31,12 @@ function compactBooths(list){
 }
 
 const ICONS = {
+  bus:'<path d="M4 16c0 .9.4 1.7 1 2.2V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.8c.6-.5 1-1.300 1-2.200V6c0-3.500-3.600-4-8-4s-8 .5-8 4zm3.500 1a1.500 1.500 0 1 1 0-3 1.500 1.500 0 0 1 0 3zm9 0a1.500 1.500 0 1 1 0-3 1.500 1.500 0 0 1 0 3zM6 11V6h12v5z"/>',
+  board:'<path d="M2 4h20v11h-6v6h-2v-6h-4v6H8v-6H2zm2 2v7h16V6z"/>',
+  gift:'<path d="M20 7h-2.200A3 3 0 0 0 12 4.500 3 3 0 0 0 6.200 7H4a1 1 0 0 0-1 1v4h8V8h2v4h8V8a1 1 0 0 0-1-1zM9 7a1 1 0 1 1 1-1v1zm6 0h-1V6a1 1 0 1 1 1 1zM4 14v6a1 1 0 0 0 1 1h6v-7zm9 0v7h6a1 1 0 0 0 1-1v-6z"/>',
+  mega:'<path d="M18 11v2h4v-2zm-2 6.600 3.200 2.400 1.200-1.600-3.200-2.400zM20.400 5.600 19.200 4 16 6.400 17.200 8zM4 9a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h1v4h2v-4h1l5 3V6L8 9zm11.500 3c0-1.300-.6-2.500-1.500-3.300v6.600c.9-.8 1.500-2 1.500-3.300z"/>',
+  image:'<path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.500 13.500l2.500 3 3.500-4.500 4.500 6H5z"/>',
+  store:'<path d="M4 4h16v2H4zm17 10v-2l-1-5H4l-1 5v2h1v6h10v-6h4v6h2v-6zm-9 4H6v-4h6z"/>',
   dash:'<path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/>',
   map:'<path d="M9 3 3 5v16l6-2 6 2 6-2V3l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V5.2z"/>',
   list:'<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>',
@@ -58,7 +64,11 @@ function toast(msg){ const t = document.createElement('div'); t.className='toast
 // modal({title, body (html), foot (html), narrow, onMount(el,close)}) -> close()
 function modal({title, body, foot='', narrow=false, wide=false, onMount}){
   const bg = document.createElement('div'); bg.className='modal-bg';
-  bg.innerHTML = `<div class="modal ${narrow?'narrow':''} ${wide?'wide':''}" role="dialog" aria-modal="true"><div class="modal-h"><h2>${esc(title)}</h2><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><div class="modal-b">${body}</div>${foot?`<div class="modal-f">${foot}</div>`:''}</div>`;
+  bg.innerHTML = `<div class="modal ${narrow?'narrow':''} ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-h"><h2>${esc(title)}</h2><button class="btn ghost sm" data-x aria-label="Close">✕</button></div><div class="modal-b">${body}</div>${foot?`<div class="modal-f">${foot}</div>`:''}</div>`;
+  // headed parts of a form (.sec-t) each become a card, so every pop-up reads the same way
+  const mb = bg.querySelector('.modal-b');
+  if(mb.querySelector(':scope > .sec-t')){ mb.classList.add('cards'); let cur = null;
+    [...mb.children].forEach(n=>{ if(n.matches('.sec-t')){ cur = document.createElement('section'); cur.className = 'fc'; n.before(cur); n.className = 'fc-t'; } if(cur) cur.append(n); }); }
   document.body.appendChild(bg);
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if(e.key==='Escape') close(); };

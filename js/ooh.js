@@ -7,9 +7,9 @@ const {$, $$} = A;
 // ---------- navigation & permissions ----------
 const at = A.NAV.findIndex(n=>n.id==='documents');
 A.NAV.splice(at, 0,
-  {id:'ooh', label:'OOH / Billboards', ic:'map', roles:['admin','expo','forms','social']},
-  {id:'buses', label:'Buses', ic:'list', roles:['admin','expo','forms','social']},
-  {id:'gifting', label:'Gifting', ic:'star', roles:['admin','expo','forms','social']});
+  {id:'ooh', label:'OOH / Billboards', ic:'board', roles:['admin','expo','forms','social']},
+  {id:'buses', label:'Buses', ic:'bus', roles:['admin','expo','forms','social']},
+  {id:'gifting', label:'Gifting', ic:'gift', roles:['admin','expo','forms','social']});
 A.EDIT.ooh = ['admin','expo','forms','design'];
 window.EXTRA_VIEWS = Object.assign(window.EXTRA_VIEWS||{}, {ooh:viewOOH, buses:viewBuses, gifting:viewGifting});
 

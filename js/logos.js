@@ -6,7 +6,7 @@ const {esc, toast, icon, modal, confirmBox} = UI;
 const {$, $$} = A;
 
 const at = A.NAV.findIndex(n=>n.id==='reveal');
-A.NAV.splice(at+1, 0, {id:'logos', label:'Logo Library', ic:'brush', roles:['admin','expo','forms','design','social']});
+A.NAV.splice(at+1, 0, {id:'logos', label:'Logo Library', ic:'image', roles:['admin','expo','forms','design','social']});
 A.EDIT.logos = ['admin','expo','forms','design','social'];
 window.EXTRA_VIEWS = Object.assign(window.EXTRA_VIEWS||{}, {logos:viewLogos});
 
