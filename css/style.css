@@ -583,14 +583,6 @@ table.t .btn{vertical-align:middle}
 .stats{display:flex;flex-wrap:wrap;gap:8px 40px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:15px 22px;margin-bottom:14px}
 .stats b{display:block;font:600 22px/1.25 Poppins}.stats span{color:var(--muted);font-size:13.5px}
 .warn{background:#fff0bd;color:#6b5000;border-radius:99px;padding:4px 12px;font-weight:500}
-/* every brand with everything it has */
-.mx small{display:block;color:var(--muted);font-size:13px;white-space:nowrap}.mx small .tag{font-size:11px;padding:0 7px}
-.mx td b{font-weight:600}.main>.tbl-wrap table.mx td,.main>.tbl-wrap table.mx th{padding:9px 12px}
-.mx .due{color:#a83217}.mx .paid{color:var(--green)}
-.has{display:block;border:0;background:#edf6e9;border-radius:10px;padding:6px 11px;text-align:left;width:100%;min-width:104px}button.has{cursor:pointer}button.has:hover{background:#dff0d8}
-.has b{color:#17512a;white-space:nowrap}
-.plus{width:34px;height:34px;border-radius:10px;border:1.5px dashed #c3d1bf;background:none;color:#6d7f70;font-size:18px;line-height:1;cursor:pointer}.plus:hover{border-color:var(--green);color:var(--green);background:#f1f8ee}
-.stray td{background:#fbfcfa}
 .dall{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}.dall span{margin-right:auto;font-weight:500}.dall b{font:600 16px Poppins}
 @media(max-width:700px){.pick{grid-template-columns:1fr}.pick button{display:flex;justify-content:space-between;align-items:center}.stats{padding:13px 16px;gap:10px 26px}.stats b{font-size:18px}.more-d .grid2{grid-template-columns:1fr}.blist>div{flex-wrap:wrap}.blist input{flex:1 1 70%}}
 .xt th:has(>input[type=checkbox]),.xt td:has(>input[type=checkbox]){width:44px;min-width:44px!important}

@@ -197,6 +197,9 @@ function confirmation(d, S){
   const pin='<path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5z"/>', ph='<path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.3 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.3.2 2.5.6 3.6a1 1 0 0 1-.3 1z"/>',
     mob='<path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm-4 21a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6zM16 18H8V4h8z"/>', web='<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a14 14 0 0 1 1.9 4h-3.8A14 14 0 0 1 12 4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.7 15.7 0 0 0 8.1 8zM12 20a14 14 0 0 1-1.9-4h3.8A14 14 0 0 1 12 20zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.3 5.6a15.7 15.7 0 0 0 1.4-3.6h3a8 8 0 0 1-4.4 3.6zm1.7-5.6a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/>', mail='<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z"/>';
   const red = 'color:#e00;font-weight:700';
+  // extra lines (sponsorship, balance, long booth lists or texts) push the footer down so nothing prints over it
+  const [q1, q2] = payLines(d), wrap = (t, n) => Math.max(0, Math.ceil(String(t||'').length/n)-1);
+  const dy = Math.min(150, 25*((d.sponsor && d.sponsor!=='None' ? 1 : 0) + wrap('Stall no: '+(d.booths||''),72)) + (q1&&q2 ? 32 : 0) + 23*(wrap(q1,78)+wrap(q2,78)+wrap(d.title,62)));
   return `<div class="page" data-fmt="letter" style="${PG(950,1230)}font-family:'Times New Roman',Times,serif;font-size:19px;color:#111;padding:0 110px">
   <img src="${esc(img(S,'logo'))}" style="position:absolute;left:118px;top:42px;width:200px">
   <div style="position:absolute;left:110px;right:110px;top:184px">
@@ -211,6 +214,7 @@ function confirmation(d, S){
     ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:52px;margin:6px 0 -8px 220px">`:'<div style="height:44px"></div>'}
     <div style="font-family:Arial,sans-serif;font-weight:700;font-size:17px;line-height:1.3;margin-top:8px">${esc(S.pmName)} (${esc(S.pmTitle)})<br>${esc(S.pmPhone)}</div>
   </div>
+  <div style="position:absolute;left:0;right:0;top:${dy}px">
   <div style="position:absolute;left:0;right:0;top:846px;text-align:center;font-family:Verdana,Arial,sans-serif;font-weight:700;font-size:18px;letter-spacing:.5px">THANK YOU FOR YOUR BUSINESS</div>
   <div style="position:absolute;left:12px;right:12px;top:878px;height:9px;background:#f5cf2a"></div>
   <img src="${esc(img(S,'logo'))}" style="position:absolute;left:182px;top:960px;width:205px">
@@ -220,7 +224,7 @@ function confirmation(d, S){
     <div>${icon(pin)}${esc(S.address)}</div>
     <div style="display:flex;gap:40px"><span>${icon(ph)}${esc(S.phone1)}</span><span>${icon(mob)}${esc(S.phone2)}</span></div>
     <div style="display:flex;gap:40px"><span>${icon(web)}<u style="color:#1f4e79">${esc(S.website)}</u></span><span>${icon(mail)}<u style="color:#1f4e79">${esc(S.email)}</u></span></div>
-  </div></div>`;
+  </div></div></div>`;
 }
 
 // ------------------------------ CONTRACT ------------------------------
