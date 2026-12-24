@@ -411,7 +411,7 @@ function brandModal(b, prefill){
   const st = S();
   const opt = (arr, v) => arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
   const docsN = isNew ? 0 : itemsFor(b.id).length, showDocs = !isNew && fin();
-  const tabs = [['main','Brand & booth'], ['contact','Contact'], ...(fin()?[['pay','Payment']]:[]), ...(showDocs?[['docs',`Documents${docsN?` <em>${docsN}</em>`:''}`]]:[])];
+  const tabs = [...(isNew?[]:[['over','Overview']]), ['main','Brand & booth'], ['contact','Contact'], ...(fin()?[['pay','Payment']]:[]), ...(showDocs?[['docs',`Documents${docsN?` <em>${docsN}</em>`:''}`]]:[])];
   const card = (title, hint, inner) => `<section class="fc"><header><h3>${title}</h3>${hint?`<p>${hint}</p>`:''}</header>${inner}</section>`;
   const payCard = () => { const inCur = r => { const c = curOf(r), v = num(r.amount), bc = b.currency||'PKR'; return c===bc ? v : Math.round(bc==='USD' ? v/usdRate() : v*usdRate()); }, mine = k => b.id ? bookOf(b,k) : [], sumAmt = l => l.reduce((t,r)=>t+inCur(r),0);
     const bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
@@ -434,7 +434,8 @@ function brandModal(b, prefill){
       <div class="fhero"><div class="prev" id="lp2"></div><div class="fh-t"><b id="fhN"></b><span id="fhB"></span></div><div class="fh-tags" id="fhT"></div></div>
       <div class="ftabs" role="tablist">${tabs.map(([k,l],n)=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${!n}" class="${n?'':'on'}">${l}</button>`).join('')}</div>
     </div>
-    <div class="tp on" data-tp="main">
+    ${isNew?'':'<div class="tp on" data-tp="over"><div id="ovw"></div></div>'}
+    <div class="tp ${isNew?'on':''}" data-tp="main">
     ${dupsOf(b).length && can('brand') ? `<div class="led-warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between">There ${dupsOf(b).length>1?'are':'is'} another “${esc(b.name)}” (${dupsOf(b).map(d=>'Hall '+esc(d.hall)+' · '+esc(d.booths||'no booths')).join('; ')}).<button type="button" class="btn sm" id="bmerge">Combine into this one</button></div>` : ''}
     ${card('Brand', '', `<div class="fbrand">
       <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
@@ -475,7 +476,30 @@ function brandModal(b, prefill){
       const f = n => el.querySelector(`[name="${n}"]`);
       el.querySelector('.modal').classList.add('bm'); el.querySelector('.modal-h').after($('#fhead',el));   // summary + tabs stay put while the form scrolls
       const tab = k => { $$('[data-tab]',el).forEach(t=>{ const on = t.dataset.tab===k; t.classList.toggle('on',on); t.setAttribute('aria-selected',on); }); $$('[data-tp]',el).forEach(t=> t.classList.toggle('on', t.dataset.tp===k)); el.querySelector('.modal-b').scrollTop = 0; };
-      $$('[data-tab]',el).forEach(t=> t.onclick = ()=> tab(t.dataset.tab));
+      $$('[data-tab]',el).forEach(t=> t.onclick = ()=>{ if(t.dataset.tab==='over') drawOver(); tab(t.dataset.tab); });
+      // Overview: everything this brand has, in one look. Bookings open on top of this window and come back here.
+      const bookable = !ro && can('ooh') && NAV.find(n=>n.id==='buses')?.roles.includes(Store.me.role);
+      const drawOver = () => { const box = $('#ovw',el); if(!box) return;
+        const v = n => f(n) ? f(n).value.trim() : String(b[n]||''), cur = v('currency')||'PKR', list = parseBooths(v('booths')), hall = v('hall'), sp = v('sponsor');
+        const tile = (k, ic, name, big, lines, right, btns) => `<section class="ot ${big?'':'none'}"><header>${icon(ic)}<h3>${name}</h3>${right?`<span>${right}</span>`:''}</header>${big?`<strong>${big}</strong>`:''}${lines.map(x=>`<p>${x}</p>`).join('')}<div class="ob">${btns}</div></section>`;
+        const btn = (a, l, pri) => `<button type="button" class="btn sm ${pri?'pri':''}" data-oa="${a}">${l}</button>`;
+        const pays = l => { const t = sum2(l.map(r=>({currency:curOf(r), a:num(r.amount)})), x=>x.a); return !fin() ? '' : mix(t) || (l.every(r=>(r.billing||'').startsWith('FOC')) ? 'Free' : l.every(r=>r.billing==='Included in sponsorship') ? 'In sponsorship' : 'No amount yet'); };
+        const more = (k, l, word) => bookable ? (l.length ? btn('open:'+k,'Edit')+btn('add:'+k,'Add more') : btn('add:'+k,'+ Add '+word)) : '';
+        const bs = bookOf(b,'bus'), oo = bookOf(b,'ooh'), gf = bookOf(b,'gift'), loc = oo.filter(r=>r.location && r.location!=='To be assigned'), left = oo.length-loc.length;
+        const nb = cntOf('bus',bs), ng = cntOf('gift',gf), t = k => el.querySelector('#'+k)?.textContent||'';
+        upd();
+        box.innerHTML = (fin()?`<div class="osum"><div><span>Total</span><b>${t('ptA')}</b></div><div><span>Received</span><b class="g">${t('ptR')}</b></div><div><span>Still to collect</span><b class="r">${t('ptB')}</b></div>${btn('tab:pay','Payments')}</div>`:'') + `<div class="ogrid">
+          ${tile('booth','store','Booth space', list.length?`${list.length} booth${list.length===1?'':'s'}`:'', list.length?[`${hall==='Other'?'':`Hall ${esc(hall)} · `}${esc(compactBooths(list))}`, `${num(v('sqm'))||list.length*st.boothSqm} SQM${sp&&sp!=='None'?` · ${esc(sp)} sponsor`:''}`]:[`No booth${sp&&sp!=='None'?` · ${esc(sp)} sponsor`:''}`], fin()&&num(v('amount'))?money(v('amount'),cur):'', ro?'':btn('tab:main',list.length?'Edit':'+ Add booth'))}
+          ${tile('bus','bus','Buses', bs.length?`${nb||'?'} bus${nb===1?'':'es'}`:'', bs.length?[[...new Set(bs.map(r=>[r.city,r.type,r.route].filter(Boolean).join(' · ')).filter(Boolean))].map(esc).join('<br>')]:['No buses'], bs.length?pays(bs):'', more('bus',bs,'buses'))}
+          ${tile('ooh','board','Billboards', oo.length?`${oo.length} billboard${oo.length===1?'':'s'}`:'', oo.length?[...loc.slice(0,3).map(r=>esc(r.location)), ...(loc.length>3?[`+ ${loc.length-3} more`]:[]), ...(left?[loc.length?`${left} without a location yet`:'Locations not decided yet']:[])]:['No billboards'], oo.length?pays(oo):'', more('ooh',oo,'billboards'))}
+          ${tile('gift','gift','Gifting', gf.length?`${ng?ng.toLocaleString():'?'} item${ng===1?'':'s'}`:'', gf.length?gf.slice(0,3).map(r=>`${r.qty?num(r.qty).toLocaleString()+' ':''}${esc(r.item||'items')}${r.status?` · ${esc(r.status)}`:''}`):['No gifting'], gf.length?pays(gf):'', more('gift',gf,'gifting'))}</div>`
+          + (showDocs?`<div class="odocs"><h3>Documents</h3>${(have=>DOC_CHIPS.map(([k,,l])=>`<span class="${have.has(k)?'on':''}">${have.has(k)?'✓':'–'} ${l}</span>`).join(''))(new Set(Store.all('doc').filter(d=>d.brandId===b.id).map(d=>d.type)))}${btn('tab:docs','Open')}</div>`:'');
+        $$('[data-oa]',box).forEach(x=> x.onclick = ()=>{ const [a,k] = x.dataset.oa.split(':'); if(a==='tab') return tab(k); const pre = {brandId:b.id};
+          a==='add' ? window.Bookings.add(k, pre) : window.Bookings.open(k, bookOf(b,k), b.name, pre); });
+      };
+      if(!isNew){ const seen = new MutationObserver(()=>{ if(!el.isConnected) return seen.disconnect(); if(el===[...document.querySelectorAll('.modal-bg')].pop()){ // back from a booking: refresh what is shown
+          for(const [k,s2] of KS.map(k=>[k, bookOf(b,k).reduce((t,r)=>{ const c = curOf(r), v = num(r.amount), bc = f('currency')?.value||'PKR'; return t+(c===bc?v:Math.round(bc==='USD'?v/usdRate():v*usdRate())); },0)])){ const a = el.querySelector(`[data-pa="${k}"]`); if(a) a.placeholder = s2.toLocaleString(); }
+          drawOver(); } }); seen.observe(document.body,{childList:true}); }
       const head = () => { const sp = f('sponsor').value, st2 = f('status').value, hall = f('hall').value, bo = f('booths').value.trim();
         $('#fhN',el).textContent = f('name').value.trim() || 'New brand'; $('#fhB',el).textContent = hall==='Other' || !bo ? 'No booth' : `Hall ${hall} · Booth ${bo}`;
         $('#fhT',el).innerHTML = `${sp!=='None'?`<span class="tag ${esc(sp)}">${esc(sp)} sponsor</span>`:''}<span class="tag st-${esc(st2)}">${esc(st2)}</span>`;
@@ -507,7 +531,7 @@ function brandModal(b, prefill){
             el.querySelector(`[data-pb="${key}"]`).textContent = amt||rec ? fmt(amt-rec) : ''; }
           $('#ptA',el).textContent = fmt(tA); $('#ptR',el).textContent = fmt(tR); $('#ptB',el).textContent = fmt(tA-tR); $('#ptBar',el).style.width = (tA>0 ? Math.min(100, tR/tA*100) : 0)+'%'; }
       };
-      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); $$('[data-pa],[data-pr]',el).forEach(i=> i.addEventListener('input', upd)); f('currency')?.addEventListener('change', upd); upd();
+      ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); $$('[data-pa],[data-pr]',el).forEach(i=> i.addEventListener('input', upd)); f('currency')?.addEventListener('change', upd); upd(); drawOver();
       $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; window.LogoLib?.add(b.logo, f('name').value || file.name); });
       $('#bmerge',el) && ($('#bmerge',el).onclick = async ()=>{ const ds = dupsOf(b);
         if(!(await confirmBox(`Combine ${ds.length} duplicate “${b.name}” record${ds.length>1?'s':''} into this one? Booths, documents, files, logo and bookings move here and the duplicate is removed.`, 'Combine'))) return;
@@ -704,14 +728,7 @@ function viewExhibitors(m){
   const sel = (id, arr, v, lab) => `<select id="${id}"><option value="">${lab}</option>${arr.map(([a,b])=>`<option value="${a}" ${v===a?'selected':''}>${b}</option>`).join('')}</select>`;
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
   const nf = [f.hall, f.sponsor, f.map, f.status, f.has].filter(Boolean).length, open = state.exOpen;
-  const strayTotal = x => sum2(KS.flatMap(k=>x[k]).map(r=>({currency:curOf(r), a:num(r.amount)})), y=>y.a);
-  // clients who booked buses / billboards / gifting but are not in the brand list: shown at the end of "All"
-  const more = !f.cat && !f.hall && !f.sponsor && !f.map && !f.status && f.has!=='none' ? strays().filter(x=>(!f.q||lc(x.name).includes(lc(f.q))) && (!f.has||f.has==='any'||x[f.has].length)) : [];
-  const bookable = can('ooh') && NAV.find(n=>n.id==='buses')?.roles.includes(Store.me.role), WORD = {bus:['bus','buses'], ooh:['billboard','billboards'], gift:['gift','gifts']};
-  const cell = (k, list, id, nm) => { const n = cntOf(k,list), t = sum2(list.map(r=>({currency:curOf(r), a:num(r.amount)})), x=>x.a), w = WORD[k][n===1?0:1];
-    if(!list.length) return `<td>${bookable?`<button class="plus" data-cell="${k}|${esc(id)}" data-nm="${esc(nm)}" title="Add ${WORD[k][1]} for ${esc(nm)}" aria-label="Add ${WORD[k][1]} for ${esc(nm)}">+</button>`:'<span class="muted">–</span>'}</td>`;
-    const s = !fin() ? '' : mix(t) || (list.every(r=>(r.billing||'').startsWith('FOC')) ? 'Free' : list.every(r=>r.billing==='Included in sponsorship') ? 'In sponsorship' : 'No amount yet');
-    return `<td>${bookable?`<button class="has" data-cell="${k}|${esc(id)}" data-nm="${esc(nm)}">`:'<span class="has">'}<b>${n||''} ${w}</b><small>${s}</small>${bookable?'</button>':'</span>'}</td>`; };
+  const showType = !f.cat || sp;
   const none = `<tr><td colspan="14"><div class="empty">${f.cat && !cnt(f.cat) ? `Nothing here yet.${can('brand')?` Use “Add brand”, or open any brand and change its Type.${custom.includes(f.cat)?` <button class="lnk" id="rmcat" style="margin:8px auto 0">Remove this type</button>`:''}`:''}` : 'No brands match these filters.'}</div></td></tr>`;
   const chip = (k, lab) => f[k] ? `<button class="fchip" data-clr="${k}" title="Remove this filter">${esc(lab)} <b>×</b></button>` : '';
   m.innerHTML = topbar('Exhibitors, Booths & Sponsors', `<details class="menu"><summary class="btn">${icon('dl')}Download</summary><div><button id="xls">Excel file</button><button id="csv">CSV file</button></div></details>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
@@ -720,7 +737,7 @@ function viewExhibitors(m){
     <input type="search" id="q" placeholder="Search brand, booth or contact" value="${esc(f.q)}">
     ${sp?`<select id="fsp" aria-label="Kind of sponsor">${[['sponsor','All sponsors'],['Booth sponsor','Booth sponsors'],['Other sponsor','Other sponsors (no booth)']].map(([c,n])=>`<option value="${c}" ${f.cat===c?'selected':''}>${n} (${cnt(c)})</option>`).join('')}</select>`:''}
     <button class="btn ${open?'on':''}" id="fbtn" aria-expanded="${!!open}">Filters${nf?` <em>${nf}</em>`:''}</button>
-    <span class="muted small xsum">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths${fin()?(t=>` · Total <b title="Booths, sponsorship, buses, billboards and gifting. 1 USD = ${usdRate()} PKR">${money(t.pkr)}</b> / <b>${money(t.usd,'USD')}</b>`)([...l.filter(b=>b.status!=='Cancelled').map(grand), ...more.map(strayTotal)].reduce((t,x)=>({pkr:t.pkr+x.pkr, usd:t.usd+x.usd}), {pkr:0,usd:0})):''}</span>
+    <span class="muted small xsum">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths${fin()?(t=>` · Total <b title="1 USD = ${usdRate()} PKR">${money(t.pkr)}</b> / <b>${money(t.usd,'USD')}</b>`)(sum2(l.filter(b=>b.status!=='Cancelled'), b=>num(b.amount))):''}</span>
   </div>
   ${open?`<div class="xfil">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
@@ -728,7 +745,7 @@ function viewExhibitors(m){
     ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
     ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
     ${sel('fhas',[['any','Has any extra'],['bus','Has buses'],['ooh','Has billboards'],['gift','Has gifting'],['none','Booth only']],f.has,'Buses, billboards, gifting: all')}
-    <label class="chk"><input type="checkbox" id="xfull" ${state.exFull?'checked':''}>Show the old detailed table</label></div>`
+    <label class="chk"><input type="checkbox" id="xfull" ${state.exFull?'checked':''}>Show all columns</label></div>`
   : nf?`<div class="xchips">${chip('hall', f.hall==='none'?'Not in hall':'Hall '+f.hall)}${chip('sponsor', f.sponsor+' sponsor')}${chip('map', f.map==='on'?'In floor plan':'Not in floor plan')}${chip('status', f.status)}${chip('has', ({bus:'Has buses',ooh:'Has billboards',gift:'Has gifting',any:'Has any extra',none:'Booth only'})[f.has])}</div>`:''}
   ${state.exFull ? `<div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('type','Type')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
@@ -738,16 +755,14 @@ function viewExhibitors(m){
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
     <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || none}
-  </tbody></table></div>` : `<div class="tbl-wrap"><table class="t xt mx"><thead><tr>${th('name','Brand')}${th('hall','Booth space')}${th('bus','Buses')}${th('ooh','Billboards')}${th('gift','Gifting')}${th('status','Status')}${fin()?th('total','Total','num'):''}</tr></thead><tbody>
-  ${l.map(b=>{ const c = HallMap.boothCheck(b, all), n = boothCount(b), g = grand(b), due = g.pkr-grandIn(b).pkr, amtB = fin()&&num(b.amount)?money(b.amount,b.currency):''; return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
-    <td><div class="xb">${logoHTML(b)}<span><span class="bname">${esc(b.name)}</span>${typeOf(b)==='Exhibitor'?'':`<small>${tierTag(b)} ${esc(typeOf(b))}</small>`}</span></div></td>
-    <td>${n||b.booths?`<b>${b.hall==='Other'?'':'Hall '+esc(b.hall)+' · '}${esc(b.booths)}</b><small>${n} booth${n===1?'':'s'}${amtB?' · '+amtB:''}</small>`:`<span class="muted">No booth</span>${amtB?`<small>${amtB}</small>`:''}`}${b.booths&&!c.onMap?' <span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
-    ${KS.map(k=>cell(k, bookOf(b,k), b.id, b.name)).join('')}
+  </tbody></table></div>` : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${th('name','Brand')}${th('hall','Booth')}${showType?th('type','Type'):''}${th('status','Status')}${fin()?th('amount','Amount','num')+th('balance','Balance','num'):''}</tr></thead><tbody>
+  ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received), n = boothCount(b); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
+    <td><div class="xb">${logoHTML(b)}<span class="bname">${esc(b.name)}</span></div></td>
+    <td>${n||b.booths?`${b.hall==='Other'?'':'Hall '+esc(b.hall)+' · '}${esc(b.booths)}<div class="small muted">${n} booth${n===1?'':'s'} · ${sqmOf(b)} SQM</div>`:'<span class="muted">No booth</span>'}${b.booths&&!c.onMap?' <span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
+    ${showType?`<td>${typeOf(b)==='Exhibitor'?'<span class="muted">Exhibitor</span>':`${esc(typeOf(b))} ${tierTag(b)}`}</td>`:''}
     <td><span class="sdot ${statusOf(b)}">${statusOf(b)}</span></td>
-    ${fin()?`<td class="num"><b>${mix(g)}</b>${g.pkr?(Math.round(due)>0?`<small class="due">${g.p&&g.u||!g.u?money(due):money(due/usdRate(),'USD')} due</small>`:'<small class="paid">Paid</small>'):''}</td>`:''}</tr>`; }).join('') + more.map((x,i)=>`<tr class="stray"><td><div class="xb"><div class="logo-ph">${esc(x.name.slice(0,2).toUpperCase())}</div><span><span class="bname">${esc(x.name)}</span><small>Not exhibiting</small></span></div></td><td><span class="muted">No booth</span></td>${KS.map(k=>cell(k, x[k], '', x.name)).join('')}<td></td>${fin()?`<td class="num"><b>${mix(strayTotal(x))}</b></td>`:''}</tr>`).join('') || none}
+    ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?(bal>0?`<span style="color:var(--red)">${money(bal,b.currency)}</span>`:'<span style="color:var(--green)">Paid</span>'):''}</td>`:''}</tr>`; }).join('') || none}
   </tbody></table></div>`}`;
-  $$('[data-cell]',m).forEach(x=> x.onclick = e=>{ e.stopPropagation(); const [k,id] = x.dataset.cell.split('|'), nm = x.dataset.nm, b = id && Store.get('brand',id), l = b ? bookOf(b,k) : strays().find(y=>y.name===nm)?.[k]||[], pre = b ? {brandId:b.id} : {clientType:'other', clientName:nm};
-    l.length ? window.Bookings.open(k, l, nm, pre) : window.Bookings.add(k, pre); });
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
   $('#q',m).oninput = e => { f.q = e.target.value; rer(); };

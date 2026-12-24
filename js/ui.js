@@ -73,7 +73,7 @@ function modal({title, body, foot='', narrow=false, wide=false, onMount}){
     [...mb.children].forEach(n=>{ if(n.matches('.sec-t')){ cur = document.createElement('section'); cur.className = 'fc'; n.before(cur); n.className = 'fc-t'; } if(cur) cur.append(n); }); }
   document.body.appendChild(bg);
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if(e.key==='Escape') close(); };
+  const onKey = e => { if(e.key==='Escape' && bg===[...document.querySelectorAll('.modal-bg')].pop()) close(); };
   document.addEventListener('keydown', onKey);
   bg.addEventListener('mousedown', e=>{ if(e.target===bg) close(); });
   bg.querySelector('[data-x]').onclick = close;
