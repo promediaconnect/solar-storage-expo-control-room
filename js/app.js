@@ -36,12 +36,24 @@ const PLATFORMS = ['Instagram','Facebook','LinkedIn','TikTok','YouTube','X','Wha
 const CATS = ['Exhibitor reveal','Final reveal','Brand video','Sponsor spotlight','Countdown','Speaker','Event promo','Behind the scenes','Other'];
 const CAT_TO_PIPE = {'Exhibitor reveal':'exhibitorPost','Final reveal':'finalReveal','Brand video':'brandVideo'};
 
-let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), editNums:false, filt:{q:'',hall:'',sponsor:'',status:'',map:'',show:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
+let route = 'dashboard', state = {hall:'1', sel:new Set(), showFree:false, showLogos:false, hl:new Set(), editNums:false, filt:{q:'',cat:'',hall:'',sponsor:'',status:'',map:'',show:''}, sort:{k:'hall',d:1}, calMonth:null, calView:'month', brandTab:'design', docType:'invoice', docData:null, docBrand:''};
 
 const brands = () => Store.all('brand');
 const S = () => Store.settings();
 const boothCount = b => parseBooths(b.booths).length;
 const sqmOf = b => num(b.sqm) || boothCount(b)*S().boothSqm;
+// ---- brand types. Older records say 'Exhibitor' or 'Sponsor (no stall)'; for those, booth / other sponsor follows from level + booths.
+const TYPES = ['Exhibitor','Booth sponsor','Other sponsor','Branding partner','Feature'], AUTO_KINDS = ['','Exhibitor','Sponsor (no stall)'];
+const hasBooth = b => b.hall!=='Other' && parseBooths(b.booths||'').length>0;
+const autoType = b => b.kind==='Sponsor (no stall)' || (b.sponsor && b.sponsor!=='None') ? (hasBooth(b) ? 'Booth sponsor' : 'Other sponsor') : 'Exhibitor';
+const typeOf = b => AUTO_KINDS.includes(b.kind||'') ? autoType(b) : b.kind;
+const isSponsor = b => ['Booth sponsor','Other sponsor'].includes(typeOf(b));
+const customTypes = () => [...new Set([...(S().brandTypes||[]), ...brands().map(typeOf)])].filter(t=>t && !TYPES.includes(t));
+const inCat = (b, c) => !c || (c==='sponsor' ? isSponsor(b) : typeOf(b)===c);
+// returns the type's name as saved ('' when nothing was typed); an existing name is reused whatever its capitals
+const addType = async name => { name = (name||'').trim().replace(/\s+/g,' ').slice(0,30); if(!name) return '';
+  const old = [...TYPES, ...customTypes()].find(t=>t.toLowerCase()===name.toLowerCase()); if(old) return old;
+  await Store.saveSettings({brandTypes:[...(S().brandTypes||[]), name]}); return name; };
 const isExhibitor = b => b.kind!=='Feature' && b.status!=='Cancelled';
 const pipeDone = b => PIPE.filter(([k])=>b.pipe?.[k]?.done).length;
 const logoHTML = b => b.logo ? `<img class="logo-sm" src="${esc(b.logo)}" alt="">` : `<div class="logo-ph" style="--c:${HallMap.TIER[HallMap.tierOf(b)].stroke}">${esc((b.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase())}</div>`;
@@ -181,7 +193,7 @@ function viewDashboard(m){
   m.innerHTML = topbar('Dashboard') + `
   <div class="dtop">
     <div class="kpi hero"><div class="l">Expo opens in</div><div class="v">${days>0?days+' days':days===0?'Today!':'Done'}</div><div class="s">${esc(st.eventDates)}</div></div>
-    <a class="kpi" href="#exhibitors"><div class="l">Exhibitors</div><div class="v">${ex.length}</div><div class="s">${all.filter(b=>b.sponsor&&b.sponsor!=='None'&&isExhibitor(b)).length} are sponsors</div></a>
+    <a class="kpi" href="#exhibitors"><div class="l">Brands</div><div class="v">${ex.length}</div><div class="s">${ex.filter(b=>typeOf(b)==='Exhibitor').length} exhibitors · ${ex.filter(isSponsor).length} sponsors</div></a>
     <a class="kpi" href="#floor"><div class="l">Booths booked</div><div class="v">${booked}</div><div class="s">of ${HallMap.totalPlanBooths()} on the plans · ${sqm.toLocaleString()} SQM</div></a>
     <div class="kpi dpay"><div class="l">Booth & sponsorship payments</div>
       <div class="dpay-r"><div><b>${money(rec)}</b><span>received</span></div><div class="due"><b>${money(tot-rec)}</b><span>still to collect</span></div></div>
@@ -397,8 +409,9 @@ function brandModal(b, prefill){
       <div id="bchk" class="fnote"></div>
       <div class="row"><span class="small muted">Name on the map:</span><label class="chk"><input type="checkbox" name="labelBold" ${b.labelBold?'checked':''}>Bold</label><label class="chk"><input type="checkbox" name="labelCaps" ${b.labelCaps?'checked':''}>CAPITALS</label></div>`)}
     ${card('Status & sponsorship', '', `<div class="grid2">
-      <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
-      <label class="f">Type<select name="kind">${opt(['Exhibitor','Sponsor (no stall)','Branding partner','Feature'], b.kind||'Exhibitor')}</select></label></div>
+      <label class="f">Sponsorship level<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
+      <label class="f">Type<select name="kind">${[...TYPES,...customTypes()].map(t=>`<option value="${esc(t)}" ${typeOf(b)===t?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Add other type…</option></select></label></div>
+      <label class="f" id="knewL" hidden>New type name<input id="knew" maxlength="30" placeholder="e.g. Media partner"></label>
       <select name="status" hidden>${opt(STATUSES, statusOf(b))}</select>
       <div class="fstat" role="group" aria-label="Status">${[['Proposed','Invoice sent'],['Confirmed','Payment done'],['Cancelled','Not coming']].map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`)}
     </div>
@@ -431,6 +444,12 @@ function brandModal(b, prefill){
         $$('[data-st]',el).forEach(x=>{ const on = x.dataset.st===st2; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
         if($('#payFor',el)) $('#payFor',el).textContent = sp!=='None' ? 'Sponsorship / booth' : 'Exhibitor booth'; };
       $$('[data-st]',el).forEach(x=>{ x.disabled = ro; x.onclick = ()=>{ f('status').value = x.dataset.st; head(); }; });
+      // level, booths and type stay in step: a level makes it a sponsor, booths make it a booth sponsor
+      const setK = v => { f('kind').value = v; $('#knewL',el).hidden = v!=='__new'; }, booth = () => hasBooth({hall:f('hall').value, booths:f('booths').value});
+      f('kind').addEventListener('change', ()=>{ const v = f('kind').value; setK(v); if(v==='__new') $('#knew',el).focus(); if(v==='Exhibitor') f('sponsor').value = 'None'; head(); });
+      f('sponsor').addEventListener('change', ()=>{ const k = f('kind').value; if(f('sponsor').value!=='None' && k==='Exhibitor') setK(booth() ? 'Booth sponsor' : 'Other sponsor'); else if(f('sponsor').value==='None' && k==='Booth sponsor') setK('Exhibitor'); });
+      let had = booth(); const reK = () => { const now = booth(); if(now===had) return; had = now; const k = f('kind').value; if(now && k==='Other sponsor') setK('Booth sponsor'); else if(!now && k==='Booth sponsor') setK('Other sponsor'); };
+      f('booths').addEventListener('change', reK); f('hall').addEventListener('change', reK);
       ['name','booths'].forEach(n=> f(n).addEventListener('input', head)); ['hall','sponsor'].forEach(n=> f(n).addEventListener('change', head));
       new MutationObserver(head).observe($('#lp',el), {childList:true}); head();
       if(ro) $$('input,select,textarea,label.btn,#lrm,#llib', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
@@ -460,6 +479,9 @@ function brandModal(b, prefill){
       el.querySelector('[data-save]')?.addEventListener('click', async ()=>{
         $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.type==='checkbox' ? i.checked : i.value.trim());
         if(!b.name){ toast('Brand name is required'); tab('main'); f('name').focus(); return; }
+        if(b.kind==='__new'){ b.kind = await addType($('#knew',el).value); if(!b.kind){ toast('Write a name for the new type'); tab('main'); $('#knew',el).focus(); return; } }
+        // keep sponsors on automatic when that gives the same answer, so assigning a booth on the plan moves them by itself
+        if(['Booth sponsor','Other sponsor'].includes(b.kind) && autoType({...b, kind:'Sponsor (no stall)'})===b.kind) b.kind = 'Sponsor (no stall)';
         if(b.logo) window.LogoLib?.add(b.logo, b.name);
         b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
         await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
@@ -621,6 +643,7 @@ function filtered(){
   let l = all.filter(b=>{
     const hasBooth = b.hall!=='Other' && parseBooths(b.booths).length>0;
     if(f.hall==='none' ? hasBooth : f.hall && b.hall!==f.hall) return false;
+    if(!inCat(b, f.cat)) return false;
     if(f.sponsor==='any' ? !(b.sponsor&&b.sponsor!=='None') : f.sponsor && (b.sponsor||'None')!==f.sponsor) return false;
     if(f.status && statusOf(b)!==f.status) return false;
     if(f.map==='on' && !hasBooth || f.map==='off' && hasBooth) return false;
@@ -629,40 +652,53 @@ function filtered(){
     return true;
   });
   const {k,d} = state.sort, firstNum = b => parseInt(parseBooths(b.booths)[0])||9999;
-  const val = b => k==='booths'?firstNum(b): k==='count'?boothCount(b): k==='sqm'?sqmOf(b): k==='amount'?num(b.amount): k==='received'?num(b.received): k==='balance'?num(b.amount)-num(b.received): k==='pipe'?pipeDone(b): k==='hall'?(b.hall+'').padStart(5,'0')+String(firstNum(b)).padStart(5,'0') : String(b[k]||'').toLowerCase();
+  const val = b => k==='booths'?firstNum(b): k==='count'?boothCount(b): k==='sqm'?sqmOf(b): k==='amount'?num(b.amount): k==='received'?num(b.received): k==='balance'?num(b.amount)-num(b.received): k==='pipe'?pipeDone(b): k==='type'?String([...TYPES].indexOf(typeOf(b))+1||9)+typeOf(b)+String(SPONSORS.indexOf(b.sponsor)+1||9): k==='hall'?(b.hall+'').padStart(5,'0')+String(firstNum(b)).padStart(5,'0') : String(b[k]||'').toLowerCase();
   return l.sort((a,b)=>{ const x=val(a), y=val(b); return (x>y?1:x<y?-1:0)*d; });
 }
 function viewExhibitors(m){
-  const f = state.filt, l = filtered(), all = brands();
+  const f = state.filt, all = brands(), custom = customTypes(), sp = ['sponsor','Booth sponsor','Other sponsor'].includes(f.cat);
+  if(f.sponsor==='any') f.sponsor = '';            // that choice belongs to the marketing pages; here it is the Sponsors tab
+  if(f.cat && f.cat!=='sponsor' && ![...TYPES,...custom].includes(f.cat)) f.cat = '';
+  const l = filtered(), cnt = c => all.filter(b=>inCat(b,c)).length;
+  const tabBtn = (c, lab, on) => `<button data-cat="${esc(c)}" class="${on?'on':''}" aria-pressed="${on}">${esc(lab)} <em>${cnt(c)}</em></button>`;
   const sel = (id, arr, v, lab) => `<select id="${id}"><option value="">${lab}</option>${arr.map(([a,b])=>`<option value="${a}" ${v===a?'selected':''}>${b}</option>`).join('')}</select>`;
   const th = (k, l, cls='') => `<th class="sort ${cls}" data-k="${k}">${l}${state.sort.k===k?(state.sort.d>0?' ▲':' ▼'):''}</th>`;
   const sumA = l.filter(b=>(b.currency||'PKR')==='PKR'&&b.status!=='Cancelled');
   m.innerHTML = topbar('Exhibitors, Booths & Sponsors', `<button class="btn" id="xls">${icon('dl')}Excel</button><button class="btn" id="csv">${icon('dl')}CSV</button>${can('brand')?`<button class="btn pri" id="add">${icon('plus')}Add brand</button>`:''}`) + `
+  <div class="cats">${tabBtn('','All',!f.cat)}${tabBtn('Exhibitor','Exhibitors',f.cat==='Exhibitor')}${tabBtn('sponsor','Sponsors',sp)}${tabBtn('Branding partner','Branding partners',f.cat==='Branding partner')}${tabBtn('Feature','Feature',f.cat==='Feature')}${custom.map(t=>tabBtn(t,t,f.cat===t)).join('')}${can('brand')?`<button class="add" id="addcat">${icon('plus')}Add other</button>`:''}</div>
+  ${sp?`<div class="cats sub">${tabBtn('sponsor','All sponsors',f.cat==='sponsor')}${tabBtn('Booth sponsor','Booth sponsors',f.cat==='Booth sponsor')}${tabBtn('Other sponsor','Other sponsors (no booth)',f.cat==='Other sponsor')}</div>`:''}
   <div class="filters">
     <input type="search" id="q" placeholder="Search brand, company, booth, contact…" value="${esc(f.q)}">
     ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
-    ${sel('fs',[['any','All sponsors'],...SPONSORS.map(s=>[s,s])],f.sponsor,'All brands')}
+    ${!f.cat||sp?sel('fs',SPONSORS.map(s=>[s,s+' sponsor']),f.sponsor,'All sponsor levels'):''}
     ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
     ${sel('fst',[['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
     <span class="muted small">${l.length} brands · ${l.reduce((s,b)=>s+boothCount(b),0)} booths · ${l.reduce((s,b)=>s+sqmOf(b),0).toLocaleString()} SQM${fin()?' · '+money(sumA.reduce((s,b)=>s+num(b.amount),0)):''}</span>
   </div>
-  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('sponsor','Sponsor')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th></th>${th('name','Brand')}${th('hall','Hall')}${th('booths','Booth no.')}${th('count','Booths','num')}${th('sqm','SQM','num')}${th('type','Type')}${th('status','Status')}${th('contact','Contact')}${fin()?th('amount','Amount','num')+th('received','Received','num')+th('balance','Balance','num'):''}${th('pipe','Onboarding')}${fin()?'<th>Documents</th>':''}</tr></thead><tbody>
   ${l.map(b=>{ const c = HallMap.boothCheck(b, all), bal = num(b.amount)-num(b.received); return `<tr data-id="${esc(b.id)}" style="cursor:pointer">
     <td>${logoHTML(b)}</td><td><div class="bname">${esc(b.name)}</div>${b.company&&b.company!==b.name?`<div class="small muted">${esc(b.company)}</div>`:''}</td>
     <td>${b.hall==='Other'?'<span class="muted">—</span>':'Hall '+esc(b.hall)}</td><td>${esc(b.booths)||'<span class="tag nobooth">No booth</span>'} ${b.booths&&!c.onMap?'<span class="tag offmap">off plan</span>':''}${c.clash.length?' <span class="tag st-Cancelled" title="'+esc(c.clash.join('; '))+'">clash</span>':''}</td>
-    <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td>${tierTag(b)||'<span class="muted">—</span>'}</td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>
+    <td class="num">${boothCount(b)}</td><td class="num">${sqmOf(b)}</td><td style="white-space:nowrap">${tierTag(b)}<div class="small muted">${esc(typeOf(b))}</div></td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>
     <td><div>${esc(b.contact)}</div><div class="small muted">${esc(b.phone)}</div></td>
     ${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.received?money(b.received,b.currency):''}</td><td class="num" style="${bal>0?'color:var(--red)':''}">${b.amount?money(bal,b.currency):''}</td>`:''}
-    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">No brands match these filters.</div></td></tr>`}
+    <td><span class="dots">${PIPE.map(([k,l])=>`<i class="${b.pipe?.[k]?.done?'on':''}" title="${l}"></i>`).join('')}</span></td>${fin()?`<td>${docChips(b.id)}</td>`:''}</tr>`; }).join('') || `<tr><td colspan="14"><div class="empty">${f.cat && !cnt(f.cat) ? `Nothing here yet.${can('brand')?` Use “Add brand”, or open any brand and change its Type.${custom.includes(f.cat)?` <button class="lnk" id="rmcat" style="margin:8px auto 0">Remove this type</button>`:''}`:''}` : 'No brands match these filters.'}</div></td></tr>`}
   </tbody></table></div>`;
   wireTop(m);
   const rer = () => { const pos = $('#q',m).selectionStart; render(); const q=$('#q'); q.focus(); try{q.setSelectionRange(pos,pos)}catch(e){} };
   $('#q',m).oninput = e => { f.q = e.target.value; rer(); };
-  [['fh','hall'],['fs','sponsor'],['fm','map'],['fst','status']].forEach(([id,k])=> $('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); });
+  $$('[data-cat]',m).forEach(x=> x.onclick = ()=>{ f.cat = x.dataset.cat; f.sponsor = ''; render(); });
+  $('#addcat',m) && ($('#addcat',m).onclick = ()=> UI.modal({title:'Add another type', narrow:true,
+    body:`<label class="f">Name<input id="tn" maxlength="30" placeholder="e.g. Media partner, Knowledge partner"></label><p class="small muted" style="margin:0">It gets its own tab here and appears in the Type list of every brand.</p>`,
+    foot:`<button class="btn pri" data-ok>Add</button>`,
+    onMount(el, close){ const go2 = async ()=>{ const t = await addType($('#tn',el).value); if(!t){ toast('Write a name first'); return; } f.cat = t; f.sponsor = ''; close(); render(); };
+      el.querySelector('[data-ok]').onclick = go2; $('#tn',el).onkeydown = e => { if(e.key==='Enter'){ e.preventDefault(); go2(); } }; $('#tn',el).focus(); }}));
+  $('#rmcat',m) && ($('#rmcat',m).onclick = async ()=>{ const t = f.cat; f.cat = ''; await Store.saveSettings({brandTypes:(S().brandTypes||[]).filter(x=>x!==t)}); render(); });
+  [['fh','hall'],['fs','sponsor'],['fm','map'],['fst','status']].forEach(([id,k])=> $('#'+id,m) && ($('#'+id,m).onchange = e=>{ f[k]=e.target.value; render(); }));
   $$('th.sort',m).forEach(t=> t.onclick = ()=>{ const k=t.dataset.k; state.sort = {k, d: state.sort.k===k ? -state.sort.d : 1}; render(); });
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
-  $('#add',m) && ($('#add',m).onclick = ()=> brandModal());
-  const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:statusOf(b), Type:b.kind,
+  $('#add',m) && ($('#add',m).onclick = ()=> brandModal(null, f.cat ? {kind: f.cat==='sponsor' ? 'Booth sponsor' : f.cat} : undefined));
+  const rows = () => filtered().map(b=>({Brand:b.name, Company:b.company, Hall:b.hall, 'Booth no.':b.booths, Booths:boothCount(b), SQM:sqmOf(b), Sponsorship:b.sponsor==='None'?'':b.sponsor, Status:statusOf(b), Type:typeOf(b),
     'Contact person':b.contact, Designation:b.designation, Phone:b.phone, Email:b.email, NTN:b.ntn, Address:b.address, ...(fin()?{Currency:b.currency, Amount:num(b.amount)||'', Received:num(b.received)||'', Balance:b.amount?num(b.amount)-num(b.received):''}:{}),
     ...Object.fromEntries(PIPE.map(([k,l])=>[l, b.pipe?.[k]?.done?'Done':''])), 'Design made':b.design?.designed?.done?'Done':'', 'Video edited':b.video?.edited?.done?'Done':'', 'On plan':HallMap.boothCheck(b,brands()).onMap?'Yes':'No', Notes:b.notes}));
   $('#xls',m).onclick = async ()=>{ const ws = XLSX.utils.json_to_sheet(rows()); ws['!cols']=[{wch:26},{wch:26},{wch:6},{wch:18}]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Exhibitors');
@@ -673,11 +709,13 @@ function viewExhibitors(m){
 // ================= SPONSORS =================
 function viewSponsors(m){
   const all = brands(), st = S();
-  m.innerHTML = topbar('Sponsors') + SPONSORS.map(t=>{ const l = all.filter(b=>b.sponsor===t);
+  const sf = state.spf||'', noLvl = all.some(b=>isSponsor(b) && !SPONSORS.includes(b.sponsor)), sc = c => all.filter(b=>c?typeOf(b)===c:(isSponsor(b)||SPONSORS.includes(b.sponsor))).length;
+  m.innerHTML = topbar('Sponsors') + `<div class="cats">${[['','All sponsors'],['Booth sponsor','Booth sponsors'],['Other sponsor','Other sponsors (no booth)']].map(([c,n])=>`<button data-sf="${c}" class="${sf===c?'on':''}">${n} <em>${sc(c)}</em></button>`).join('')}</div>` + [...SPONSORS, ...(noLvl?['No level set']:[])].map(t=>{ const l = all.filter(b=>(t==='No level set' ? isSponsor(b)&&!SPONSORS.includes(b.sponsor) : b.sponsor===t) && (!sf||typeOf(b)===sf)); if(sf && !l.length) return '';
     return `<div class="panel"><div class="panel-h"><h2><span class="tag ${t}" style="font-size:14px;padding:3px 14px">${t}</span></h2><span class="muted small">${fin()&&st.packages?.[t]?'Package: '+esc(st.packages[t])+' · ':''}${l.length} sponsor${l.length===1?'':'s'}</span></div>
     ${l.length?`<div class="tbl-wrap" style="max-height:none"><table class="t sptbl"><thead><tr><th></th><th>Brand</th><th>Hall</th><th>Booths</th><th class="num">SQM</th><th>Status</th>${fin()?'<th class="num">Amount</th><th class="num">Balance</th>':''}<th>Design</th><th>Video</th></tr></thead><tbody>
     ${l.map(b=>`<tr data-id="${esc(b.id)}" style="cursor:pointer"><td>${logoHTML(b)}</td><td class="bname">${esc(b.name)}</td><td>${esc(b.hall)}</td><td>${esc(b.booths)}</td><td class="num">${sqmOf(b)}</td><td><span class="tag st-${statusOf(b)}">${statusOf(b)}</span></td>${fin()?`<td class="num">${b.amount?money(b.amount,b.currency):''}</td><td class="num">${b.amount?money(num(b.amount)-num(b.received),b.currency):''}</td>`:''}<td>${b.design?.designed?.done?'✓ made':'—'}</td><td>${b.video?.edited?.done?'✓ edited':'—'}</td></tr>`).join('')}</tbody></table></div>`
     : '<div class="empty">No '+t+' sponsor yet. Open a brand and set its sponsorship.</div>'}</div>`; }).join('');
+  $$('[data-sf]',m).forEach(x=> x.onclick = ()=>{ state.spf = x.dataset.sf; render(); });
   wireTop(m);
   $$('tr[data-id]',m).forEach(tr=> tr.onclick = ()=> brandModal(Store.get('brand', tr.dataset.id)));
 }
@@ -994,7 +1032,7 @@ function openInvoice(brandId, extra){
   state.docData = {...d, layout:'items', showReceived:false, showSponsor:false, ...extra};
   location.hash = 'documents'; if(route==='documents') render();
 }
-window.AppCtx = {syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
+window.AppCtx = {typeOf, syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)

@@ -456,3 +456,15 @@ table.t .btn{vertical-align:middle}
  .panel-h h2,.panel-h h3{flex:1 1 auto}
  .hallrow .small.muted{display:none}
 }
+
+/* brand type tabs */
+.cats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.cats button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 15px;min-height:38px;font-weight:600;font-size:14px;cursor:pointer}
+.cats button:hover{border-color:#9dbb9f}
+.cats button.on{background:var(--green);border-color:var(--green);color:#fff}
+.cats em{font-style:normal;font-size:12.5px;font-weight:500;color:var(--muted)}.cats .on em{color:#d6ead6}
+.cats .add{border-style:dashed;color:var(--green);background:none}.cats svg{width:15px;height:15px}
+.cats.sub{padding-left:12px;border-left:3px solid var(--sun)}
+.cats.sub button{min-height:32px;padding:4px 13px;font-size:13px}
+.cats.sub .on{background:#e4f0df;color:var(--green);border-color:#a9cba6}.cats.sub .on em{color:var(--green)}
+.main>.panel{margin-bottom:0}

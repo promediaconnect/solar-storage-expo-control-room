@@ -17,7 +17,7 @@ const DEF = {   // positions match the standard Solar & Storage exhibitor post
   extra:{text:'', x:801, y:1008, size:30, color:'#1f5f2a', weight:600}
 };
 const tpl = () => { const t = A.S().revealTpl || {}; return {label:{...DEF.label, ...t.label}, logo:{...DEF.logo, ...t.logo}, extra:{...DEF.extra, ...t.extra}, bg:t.bg||null}; };
-const labelFor = b => !b ? 'EXHIBITOR' : (b.sponsor && b.sponsor!=='None' ? `${b.sponsor} Sponsor`.toUpperCase() : (b.kind==='Feature' ? 'PARTNER' : 'EXHIBITOR'));
+const labelFor = b => !b ? 'EXHIBITOR' : (b.sponsor && b.sponsor!=='None' ? `${b.sponsor} Sponsor`.toUpperCase() : (b.kind==='Feature' ? 'PARTNER' : /sponsor/i.test(A.typeOf(b)) ? 'SPONSOR' : A.typeOf(b).toUpperCase()));
 
 let cur = null;            // what's on screen now: {brandId, label, logoScale, logoDY, extra}
 const imgCache = {};
