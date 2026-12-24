@@ -270,3 +270,68 @@ button.lcard:hover,.lcard.on{border-color:#2f8a3e;box-shadow:0 0 0 3px #2f8a3e22
 .navg.open .navsub{display:block}
 .navsub a.nav{padding:8px 10px;font-size:14px}
 .paytbl td{padding:6px 8px;vertical-align:middle}.paytbl input{padding:7px 9px;width:100%}.paytbl tfoot td{font-weight:700;border-top:2px solid #dfe5d8}
+
+/* exhibitor pop-up form */
+.modal.bm{display:flex;flex-direction:column;max-height:92vh;overflow:hidden}
+.bm .modal-h{padding:12px 20px;border-bottom:0}
+.bm .modal-h h2{font-size:14px;color:var(--muted);font-weight:500}
+.bm .modal-b{flex:1;overflow:auto;background:#f5f7f2;padding:16px 20px;display:block;min-height:min(440px,55vh)}
+.fhead{padding:0 20px;border-bottom:1px solid var(--line);flex:none}
+.fhero{display:flex;align-items:center;gap:14px;padding-bottom:12px}
+.fhero .prev{width:84px;height:54px;border:1px solid var(--line);border-radius:10px;display:grid;place-items:center;overflow:hidden;padding:4px;flex:none;font:600 22px Poppins;color:var(--green)}
+.fhero .prev img{max-width:100%;max-height:44px;object-fit:contain}
+.fh-t{flex:1;min-width:0;display:grid}
+.fh-t b{font:600 20px/1.25 Poppins;overflow-wrap:anywhere}
+.fh-t span{color:var(--muted);font-size:13.5px}
+.fh-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ftabs{display:flex;gap:4px;overflow-x:auto}
+.ftabs button{border:0;background:none;font:inherit;font-weight:600;font-size:14px;color:var(--muted);padding:10px 14px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.ftabs button:hover{color:var(--green)}
+.ftabs button.on{color:var(--green);border-bottom-color:var(--green)}
+.ftabs em{font-style:normal;background:#e6efe0;color:var(--green);border-radius:999px;padding:1px 7px;font-size:12px;margin-left:4px}
+.tp{display:none}.tp.on{display:grid;gap:14px}
+.fc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:12px}
+.fc h3{margin:0;font:600 15px Poppins}
+.fc header p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.bm label.f{font-size:13px;color:#42503f}
+.fbrand{display:grid;grid-template-columns:200px 1fr;gap:18px;align-items:start}
+.fbrand .logo-drop{flex-direction:column;align-items:stretch}
+.fbrand .logo-drop .prev{width:100%;height:92px}
+.fbrand .logo-drop .prev img{max-height:80px}
+.fbrand .logo-drop .row{gap:6px;flex-wrap:wrap}
+.fcol{display:grid;gap:12px}
+.fbooth{display:grid;grid-template-columns:150px 1fr 120px;gap:12px}
+.fnote{background:#f3f7ef;border-radius:8px;padding:8px 12px;font-size:13px}
+.fstat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fstat button{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font:inherit;text-align:left;cursor:pointer;display:grid}
+.fstat button span{font-size:12.5px;color:var(--muted)}
+.fstat button.on[data-st=Proposed]{border-color:#d9a400;background:#fff9e3}
+.fstat button.on[data-st=Confirmed]{border-color:#2f8a3e;background:#e9f6e8}
+.fstat button.on[data-st=Cancelled]{border-color:#c0392b;background:#fdeeee}
+.fstat button:disabled{cursor:default}
+.paysum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.paysum>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:2px}
+.paysum span{font-size:13px;color:var(--muted)}
+.paysum b{font:600 18px Poppins;font-variant-numeric:tabular-nums}
+.paysum .ok b{color:#1f7a34}.paysum .due b{color:#b3261e}
+.paybar{height:8px;background:#dfe6d9;border-radius:99px;overflow:hidden}
+.paybar i{display:block;height:100%;background:#2f8a3e;transition:width .2s}
+@media(max-width:700px){
+.fbrand,.fbooth{grid-template-columns:1fr}
+.fhero{flex-wrap:wrap}.fh-tags{width:100%;justify-content:flex-start}
+.paysum{grid-template-columns:1fr}.paysum>div{grid-template-columns:1fr auto;align-items:center}
+.fstat{grid-template-columns:1fr}
+.paytbl thead{display:none}.paytbl tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding:8px 0}
+.paytbl td{border:0!important}.paytbl td:first-child,.paytbl td:last-child{grid-column:1/3}
+.paytbl td[data-l]::before{content:attr(data-l) ' ';font-size:12px;color:var(--muted)}
+}
+.ftabs button{flex:none}
+.bm .modal-f .left:has(~ .left){margin-right:0}
+.fbrand{grid-template-columns:236px 1fr}
+.fbrand .logo-drop .row{flex-wrap:nowrap}
+.fbrand .logo-drop .btn{padding:6px 9px}
+.fbrand .logo-drop .prev{height:84px;padding:6px}
+.fbrand .logo-drop .prev img{max-height:70px}
+@media(max-width:700px){.fbrand{grid-template-columns:1fr}.ftabs button{padding:10px 9px;font-size:13.5px}.bm .modal-f{padding:10px 14px;gap:8px}.bm .modal-f .btn{padding:7px 10px;font-size:13px}}
+@media(min-width:701px){.fbrand{grid-template-columns:272px 1fr}}
+.fbrand .logo-drop .btn{flex:none}

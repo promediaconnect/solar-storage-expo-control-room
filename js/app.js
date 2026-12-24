@@ -358,61 +358,81 @@ function brandModal(b, prefill){
   const ro = !can('brand');
   const st = S();
   const opt = (arr, v) => arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
-  const body = `
-    <div class="sec-t">Brand</div>
-    <div class="grid2">
-      <label class="f">Brand name *<input name="name" value="${esc(b.name)}" required></label>
-      <label class="f">Company (legal name, for documents)<input name="company" value="${esc(b.company)}" placeholder="e.g. DJDC Pakistan"></label>
-    </div>
-    ${dupsOf(b).length && can('brand') ? `<div class="led-warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between">There ${dupsOf(b).length>1?'are':'is'} another “${esc(b.name)}” (${dupsOf(b).map(d=>'Hall '+esc(d.hall)+' · '+esc(d.booths||'no booths')).join('; ')}).<button type="button" class="btn sm" id="bmerge">Combine into this one</button></div>` : ''}
-    <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
-      <div class="row"><label class="btn sm">${icon('up')}Upload logo<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm" id="llib">From library</button><button type="button" class="btn sm danger" id="lrm" title="Takes it off this exhibitor; it stays in the Logo Library">Remove</button><span class="small muted">PNG with transparent background looks best on the map.</span></div></div>
-    <div class="sec-t">Booth</div>
-    <div class="grid3">
-      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth (not on a plan)']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
-      <label class="f">Booth numbers <span class="muted small">(several groups: separate with commas)</span><input name="booths" value="${esc(b.booths)}" placeholder="e.g. 25-36, 63-74, 1-2"></label>
-      <label class="f">Area SQM (auto = booths × ${st.boothSqm})<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label>
-    </div>
-    <div id="bchk" class="small"></div>
-    <div class="row"><span class="small muted">Name on the map:</span><label class="chk"><input type="checkbox" name="labelBold" ${b.labelBold?'checked':''}>Bold</label><label class="chk"><input type="checkbox" name="labelCaps" ${b.labelCaps?'checked':''}>CAPITALS</label></div>
-    <div class="grid3">
-      <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
-      <label class="f">Status <span class="muted small">(Confirmed = payment done)</span><select name="status">${opt(STATUSES, statusOf(b))}</select></label>
-      <label class="f">Type<select name="kind">${opt(['Exhibitor','Sponsor (no stall)','Branding partner','Feature'], b.kind||'Exhibitor')}</select></label>
-    </div>
-    <div class="sec-t">Company & contact</div>
-    <div class="grid3">
-      <label class="f">Contact person<input name="contact" value="${esc(b.contact)}"></label>
-      <label class="f">Designation<input name="designation" value="${esc(b.designation)}"></label>
-      <label class="f">Phone / WhatsApp<input name="phone" value="${esc(b.phone)}"></label>
-      <label class="f">Email<input name="email" value="${esc(b.email)}"></label>
-      <label class="f">NTN<input name="ntn" value="${esc(b.ntn)}"></label>
-      <label class="f">Country<input name="country" value="${esc(b.country)}"></label>
-    </div>
-    <label class="f">Address<input name="address" value="${esc(b.address)}"></label>
-    ${fin()?(()=>{ const mine = k => b.id ? Store.all(k).filter(r=>r.brandId===b.id) : [], sumAmt = l => l.reduce((t,r)=>t+num(r.amount),0);
-      const bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
-      const row = (key, label, note, booked) => `<tr><td><b>${label}</b><div class="small muted">${note}</div></td>
-        <td><input name="${key}Amount" data-pa="${key}" value="${esc(b[key+'Amount']||'')}" inputmode="decimal" placeholder="${booked?num(booked).toLocaleString():'0'}"></td>
-        <td><input name="${key}Received" data-pr="${key}" value="${esc(b[key+'Received']||'')}" inputmode="decimal" placeholder="0"></td><td class="num" data-pb="${key}"></td></tr>`;
-      return `<div class="sec-t">Payment</div>
-      <div class="row" style="gap:10px;margin-bottom:6px"><label class="f" style="max-width:140px">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label></div>
+  const docsN = isNew ? 0 : itemsFor(b.id).length, showDocs = !isNew && fin();
+  const tabs = [['main','Brand & booth'], ['contact','Contact'], ...(fin()?[['pay','Payment']]:[]), ...(showDocs?[['docs',`Documents${docsN?` <em>${docsN}</em>`:''}`]]:[])];
+  const card = (title, hint, inner) => `<section class="fc"><header><h3>${title}</h3>${hint?`<p>${hint}</p>`:''}</header>${inner}</section>`;
+  const payCard = () => { const mine = k => b.id ? Store.all(k).filter(r=>r.brandId===b.id) : [], sumAmt = l => l.reduce((t,r)=>t+num(r.amount),0);
+    const bs = mine('bus'), oo = mine('ooh'), gf = mine('gift');
+    const row = (key, label, note, booked) => `<tr><td><b>${label}</b><div class="small muted">${note}</div></td>
+      <td data-l="Amount"><input name="${key}Amount" aria-label="${label} amount" data-pa="${key}" value="${esc(b[key+'Amount']||'')}" inputmode="decimal" placeholder="${booked?num(booked).toLocaleString():'0'}"></td>
+      <td data-l="Received"><input name="${key}Received" aria-label="${label} received" data-pr="${key}" value="${esc(b[key+'Received']||'')}" inputmode="decimal" placeholder="0"></td><td class="num" data-l="Balance" data-pb="${key}"></td></tr>`;
+    return `<div class="paysum"><div><span>Total</span><b id="ptA"></b></div><div class="ok"><span>Received</span><b id="ptR"></b></div><div class="due"><span>Balance to collect</span><b id="ptB"></b></div></div>
+    <div class="paybar" aria-hidden="true"><i id="ptBar"></i></div>
+    ${card('Payments', 'Each one is kept separately. Grey figures come from what is booked; type over them to change.', `
+      <label class="f" style="max-width:130px">Currency<select name="currency">${opt(['PKR','USD'], b.currency||'PKR')}</select></label>
       <table class="t paytbl"><thead><tr><th style="width:34%">For</th><th>Amount</th><th>Received</th><th class="num">Balance</th></tr></thead><tbody>
-        <tr><td><b>${b.sponsor&&b.sponsor!=='None'?'Sponsorship / booth':'Exhibitor booth'}</b><div class="small muted">space & sponsorship</div></td>
-          <td><input name="amount" value="${esc(b.amount)}" inputmode="decimal"></td><td><input name="received" value="${esc(b.received)}" inputmode="decimal"></td><td class="num" id="bal"></td></tr>
-        ${row('bus','Buses', bs.length ? `${bs.reduce((t,r)=>t+(num(r.buses)||1),0)} buses booked · ${money(sumAmt(bs))}` : 'none booked', sumAmt(bs))}
-        ${row('ooh','Billboards (OOH)', oo.length ? `${oo.length} billboard${oo.length>1?'s':''} booked · ${money(sumAmt(oo))}` : 'none booked', sumAmt(oo))}
-        ${row('gift','Gifting', gf.length ? `${gf.length} order${gf.length>1?'s':''} · ${money(sumAmt(gf))}` : 'none', sumAmt(gf))}
-      </tbody><tfoot><tr><td><b>Total</b></td><td class="num" id="ptA"></td><td class="num" id="ptR"></td><td class="num" id="ptB"></td></tr></tfoot></table>
-      <p class="small muted" style="margin:4px 0 0">Each payment is kept separately. Leave a bus / billboard / gifting amount empty to use what's booked.</p>`; })():''}
-    <label class="f">Notes<textarea name="notes">${esc(b.notes)}</textarea></label>
-    ${isNew||!fin()?'':`<div class="sec-t">Documents & files</div><div class="row"><span class="small muted" style="flex:1">Every invoice, contract, booking form and letter made for this exhibitor is saved here, plus anything you upload.</span>${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`}`;
-  modal({title: isNew ? 'Add exhibitor / brand' : b.name, body,
+        <tr><td><b id="payFor"></b><div class="small muted">space & sponsorship</div></td>
+          <td data-l="Amount"><input name="amount" aria-label="Booth amount" value="${esc(b.amount)}" inputmode="decimal" placeholder="0"></td><td data-l="Received"><input name="received" aria-label="Booth received" value="${esc(b.received)}" inputmode="decimal" placeholder="0"></td><td class="num" data-l="Balance" id="bal"></td></tr>
+        ${row('bus','Buses', bs.length ? `${bs.reduce((t,r)=>t+(num(r.buses)||1),0)} booked` : 'none booked', sumAmt(bs))}
+        ${row('ooh','Billboards (OOH)', oo.length ? `${oo.length} booked` : 'none booked', sumAmt(oo))}
+        ${row('gift','Gifting', gf.length ? `${gf.length} order${gf.length>1?'s':''}` : 'no orders', sumAmt(gf))}
+      </tbody></table>`)}`; };
+  const body = `
+    <div class="fhead" id="fhead">
+      <div class="fhero"><div class="prev" id="lp2"></div><div class="fh-t"><b id="fhN"></b><span id="fhB"></span></div><div class="fh-tags" id="fhT"></div></div>
+      <div class="ftabs" role="tablist">${tabs.map(([k,l],n)=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${!n}" class="${n?'':'on'}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="tp on" data-tp="main">
+    ${dupsOf(b).length && can('brand') ? `<div class="led-warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between">There ${dupsOf(b).length>1?'are':'is'} another “${esc(b.name)}” (${dupsOf(b).map(d=>'Hall '+esc(d.hall)+' · '+esc(d.booths||'no booths')).join('; ')}).<button type="button" class="btn sm" id="bmerge">Combine into this one</button></div>` : ''}
+    ${card('Brand', '', `<div class="fbrand">
+      <div class="logo-drop"><div class="prev" id="lp">${b.logo?`<img src="${esc(b.logo)}" alt="">`:'<span class="small muted">No logo</span>'}</div>
+        <div class="row"><label class="btn sm">${icon('up')}Upload<input type="file" accept="image/*" id="lf" hidden></label><button type="button" class="btn sm" id="llib">From library</button><button type="button" class="btn sm ghost" id="lrm" title="Takes it off this exhibitor; it stays in the Logo Library">Remove</button></div></div>
+      <div class="fcol"><label class="f">Brand name *<input name="name" value="${esc(b.name)}" required placeholder="Shown on the floor plan"></label>
+      <label class="f">Company name for documents<input name="company" value="${esc(b.company)}" placeholder="Legal name, e.g. DJDC Pakistan"></label></div></div>`)}
+    ${card('Booth', 'More than one group of booths? Separate them with commas.', `<div class="fbooth">
+      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Booth numbers<input name="booths" value="${esc(b.booths)}" placeholder="e.g. 25-36, 63-74"></label>
+      <label class="f">Area (SQM)<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label></div>
+      <div id="bchk" class="fnote"></div>
+      <div class="row"><span class="small muted">Name on the map:</span><label class="chk"><input type="checkbox" name="labelBold" ${b.labelBold?'checked':''}>Bold</label><label class="chk"><input type="checkbox" name="labelCaps" ${b.labelCaps?'checked':''}>CAPITALS</label></div>`)}
+    ${card('Status & sponsorship', '', `<div class="grid2">
+      <label class="f">Sponsorship<select name="sponsor">${opt(['None',...SPONSORS], b.sponsor||'None')}</select></label>
+      <label class="f">Type<select name="kind">${opt(['Exhibitor','Sponsor (no stall)','Branding partner','Feature'], b.kind||'Exhibitor')}</select></label></div>
+      <select name="status" hidden>${opt(STATUSES, statusOf(b))}</select>
+      <div class="fstat" role="group" aria-label="Status">${[['Proposed','Invoice sent'],['Confirmed','Payment done'],['Cancelled','Not coming']].map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`)}
+    </div>
+    <div class="tp" data-tp="contact">
+    ${card('Contact person', '', `<div class="grid2">
+      <label class="f">Name<input name="contact" value="${esc(b.contact)}"></label>
+      <label class="f">Designation<input name="designation" value="${esc(b.designation)}"></label>
+      <label class="f">Phone / WhatsApp<input name="phone" value="${esc(b.phone)}" inputmode="tel"></label>
+      <label class="f">Email<input name="email" value="${esc(b.email)}" inputmode="email"></label></div>`)}
+    ${card('Company details', 'Used on invoices, contracts and letters.', `<div class="grid2">
+      <label class="f">NTN<input name="ntn" value="${esc(b.ntn)}"></label>
+      <label class="f">Country<input name="country" value="${esc(b.country)}"></label></div>
+      <label class="f">Address<input name="address" value="${esc(b.address)}"></label>`)}
+    ${card('Notes', '', `<textarea name="notes" aria-label="Notes">${esc(b.notes)}</textarea>`)}
+    </div>
+    ${fin()?`<div class="tp" data-tp="pay">${payCard()}</div>`:''}
+    ${showDocs?`<div class="tp" data-tp="docs">${card('Documents & files', 'Invoices, contracts, booking forms and letters for this exhibitor, plus anything you upload.', `<div class="row">${can('docs')?`<button type="button" class="btn sm" data-doc2>${icon('doc')}Make document</button>`:''}<button type="button" class="btn sm" data-up>${icon('up')}Upload file</button></div><div id="bfiles"></div>`)}</div>`:''}`;
+  modal({title: isNew ? 'Add exhibitor / brand' : 'Exhibitor details', body,
     foot: (!isNew && HallMap.HALLS.includes(b.hall) && parseBooths(b.booths).length ? `<button class="btn left" data-hlplan title="Floor plan with ${esc(b.name)} framed in red">${icon('dl')}Highlighted plan</button>` : '') + (ro ? `<span class="muted small left">View only for your role</span>` : `${isNew||!can('brand')?'':`<button class="btn danger left" data-del>${icon('trash')}Delete</button>`}${!isNew && can('docs')?`<button class="btn" data-doc>${icon('doc')}Make document</button>`:''}<button class="btn" data-x2>Cancel</button><button class="btn pri" data-save>Save</button>`),
     onMount(el, close){
       el.querySelector('[data-hlplan]')?.addEventListener('click', ()=> highlightJPG(b.hall, [b.id]));
       const f = n => el.querySelector(`[name="${n}"]`);
-      if(ro) $$('input,select,textarea,label.btn,#lrm', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
+      el.querySelector('.modal').classList.add('bm'); el.querySelector('.modal-h').after($('#fhead',el));   // summary + tabs stay put while the form scrolls
+      const tab = k => { $$('[data-tab]',el).forEach(t=>{ const on = t.dataset.tab===k; t.classList.toggle('on',on); t.setAttribute('aria-selected',on); }); $$('[data-tp]',el).forEach(t=> t.classList.toggle('on', t.dataset.tp===k)); el.querySelector('.modal-b').scrollTop = 0; };
+      $$('[data-tab]',el).forEach(t=> t.onclick = ()=> tab(t.dataset.tab));
+      const head = () => { const sp = f('sponsor').value, st2 = f('status').value, hall = f('hall').value, bo = f('booths').value.trim();
+        $('#fhN',el).textContent = f('name').value.trim() || 'New brand'; $('#fhB',el).textContent = hall==='Other' || !bo ? 'No booth' : `Hall ${hall} · Booth ${bo}`;
+        $('#fhT',el).innerHTML = `${sp!=='None'?`<span class="tag ${esc(sp)}">${esc(sp)} sponsor</span>`:''}<span class="tag st-${esc(st2)}">${esc(st2)}</span>`;
+        $('#lp2',el).innerHTML = b.logo ? `<img src="${esc(b.logo)}" alt="">` : `<span>${esc((f('name').value.trim()[0]||'+').toUpperCase())}</span>`;
+        $$('[data-st]',el).forEach(x=>{ const on = x.dataset.st===st2; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+        if($('#payFor',el)) $('#payFor',el).textContent = sp!=='None' ? 'Sponsorship / booth' : 'Exhibitor booth'; };
+      $$('[data-st]',el).forEach(x=>{ x.disabled = ro; x.onclick = ()=>{ f('status').value = x.dataset.st; head(); }; });
+      ['name','booths'].forEach(n=> f(n).addEventListener('input', head)); ['hall','sponsor'].forEach(n=> f(n).addEventListener('change', head));
+      new MutationObserver(head).observe($('#lp',el), {childList:true}); head();
+      if(ro) $$('input,select,textarea,label.btn,#lrm,#llib', el).forEach(x=>{ if(x.matches('input,select,textarea')) x.disabled=true; else x.style.display='none'; });
       const upd = () => {
         const tmp = {...b, hall:f('hall').value, booths:f('booths').value};
         const c = HallMap.boothCheck(tmp, brands()); const n = c.list.length;
@@ -426,7 +446,7 @@ function brandModal(b, prefill){
           for(const key of ['bus','ooh','gift']){ const a = el.querySelector(`[data-pa="${key}"]`), r = el.querySelector(`[data-pr="${key}"]`);
             const amt = a.value.trim()!=='' ? num(a.value) : num(a.placeholder), rec = num(r.value); tA += amt; tR += rec;
             el.querySelector(`[data-pb="${key}"]`).textContent = amt||rec ? fmt(amt-rec) : ''; }
-          $('#ptA',el).textContent = fmt(tA); $('#ptR',el).textContent = fmt(tR); $('#ptB',el).textContent = fmt(tA-tR); }
+          $('#ptA',el).textContent = fmt(tA); $('#ptR',el).textContent = fmt(tR); $('#ptB',el).textContent = fmt(tA-tR); $('#ptBar',el).style.width = (tA>0 ? Math.min(100, tR/tA*100) : 0)+'%'; }
       };
       ['hall','booths','sqm','amount','received','currency'].forEach(n=> f(n)?.addEventListener('input', upd)); $$('[data-pa],[data-pr]',el).forEach(i=> i.addEventListener('input', upd)); f('currency')?.addEventListener('change', upd); upd();
       $('#lf',el)?.addEventListener('change', async e=>{ const file = e.target.files[0]; if(!file) return; b.logo = await UI.readImage(file, 420); $('#lp',el).innerHTML = `<img src="${b.logo}" alt="">`; window.LogoLib?.add(b.logo, f('name').value || file.name); });
@@ -438,7 +458,7 @@ function brandModal(b, prefill){
       el.querySelector('[data-x2]')?.addEventListener('click', close);
       el.querySelector('[data-save]')?.addEventListener('click', async ()=>{
         $$('input[name],select[name],textarea[name]', el).forEach(i=> b[i.name] = i.type==='checkbox' ? i.checked : i.value.trim());
-        if(!b.name){ toast('Brand name is required'); f('name').focus(); return; }
+        if(!b.name){ toast('Brand name is required'); tab('main'); f('name').focus(); return; }
         if(b.logo) window.LogoLib?.add(b.logo, b.name);
         b.booths = b.booths ? compactBooths(parseBooths(b.booths)) : '';
         await Store.save('brand', b); close(); toast('Saved '+b.name); state.sel.clear();
