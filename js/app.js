@@ -1122,7 +1122,7 @@ function openInvoice(brandId, extra){
   state.docData = {...d, layout:'items', showReceived:false, showSponsor:false, ...extra};
   location.hash = 'documents'; if(route==='documents') render();
 }
-window.AppCtx = {typeOf, brandModal, curOf, sum2, syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
+window.AppCtx = {typeOf, brandModal, viewItem, curOf, sum2, syncBrandFromDoc, NAV, EDIT, can, brands, S, topbar, wireTop, render:()=>render(), logoHTML, tierTag, state, openInvoice, uploadModal, $, $$};
 const VIEWS = {dashboard:viewDashboard, floor:viewFloor, exhibitors:viewExhibitors, sponsors:viewSponsors, onboarding:viewOnboarding, branding:viewBranding, social:viewSocial, documents:viewDocuments, library:viewLibrary, team:viewTeam, settings:viewSettings};
 
 // re-render on data change (but never while a modal is open, so typing isn't lost)

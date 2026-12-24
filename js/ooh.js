@@ -115,8 +115,8 @@ async function exportXlsx(rows, sheet, file){
 const BUS_RE = /\bbus(es)?\b/i, OOH_RE = /\b(ooh|billboards?|hoardings?|unipoles?|smd|streamers?|sites?)\b/i;
 function lineInfo(it){
   const title = String(it.title||'').trim(), text = `${title} ${it.desc||''}`;
-  const kind = BUS_RE.test(text) ? 'bus' : OOH_RE.test(text) ? 'ooh' : '';
-  if(!kind) return null;
+  const kind = it.kind || (BUS_RE.test(text) ? 'bus' : OOH_RE.test(text) ? 'ooh' : '');   // lines made from a booking say what they are
+  if(kind!=='bus' && kind!=='ooh') return null;
   const n = (text.match(kind==='bus' ? /(\d+)\s*(?:x\s*)?(?:branded\s+)?bus/i : /(\d+)\s*(?:x\s*)?(?:ooh|billboard|hoarding|unipole|smd|streamer|site)/i) || [])[1];
   const pre = (title.match(/^(.+?)\s+[-–—:]\s+/) || [])[1] || '';   // "Solis - 3 BUSES" -> Solis
   return {kind, count: n ? +n : (kind==='ooh' ? 1 : ''), client: pre.trim(), amount: String(it.amount||'').trim(), text: title || String(it.desc||'').trim()};
@@ -134,36 +134,46 @@ const FREE = {brandId:'', clientName:'', clientType:'brand', billing:'', amount:
 async function syncInvoice(rec, remove=false){
   if(!rec || rec.type!=='invoice') return {bus:0, ooh:0};
   const d = rec.data||{}, no = d.number||'', lines = remove ? [] : (d.items||[]).map(lineInfo);
+  if(!remove && Store.all('doc').some(x=>x.type==='invoice' && x.id!==rec.id && (x.data?.replaces||[]).includes(rec.id))) return {bus:0, ooh:0};   // a newer invoice took over these bookings
+  const from = new Set(d.fromBookings||[]), norm = x => String(x||'').trim().toLowerCase();
+  const same = (r, c) => c.brandId ? r.brandId===c.brandId || norm(r.clientName)===norm(Store.get('brand',c.brandId)?.name) : !!norm(c.clientName) && norm(clientName(r))===norm(c.clientName);
+  const mine = (kind, info) => { const c = clientFor(info, rec); return Store.all(kind).filter(r=> r.invoiceId!==rec.id && same(r,c) && (from.has(r.id) || !r.invoiceId)); };
+  const letGo = async (kind, r) => Store.save(kind, {...r, invoiceId:'', invLine:'', invoiceNo:'', own:false}, true);
   let nb = 0, no2 = 0;
+  // gifting orders are only linked to the invoice, their figures are not changed
+  const hasGift = !remove && (d.items||[]).some(it=>it.kind==='gift');
+  for(const r of Store.all('gift')){ if(hasGift && from.has(r.id)){ if(r.invoiceId!==rec.id || r.invoiceNo!==no) await Store.save('gift', {...r, invoiceId:rec.id, invoiceNo:no}, true); } else if(r.invoiceId===rec.id) await letGo('gift', r); }
   // buses: one booking per invoice line
   const myBus = Store.all('bus').filter(r=>r.invoiceId===rec.id);
   for(const [i, info] of lines.entries()){ if(!info || info.kind!=='bus') continue;
-    const r = myBus.find(x=>+x.invLine===i) || {id:Store.uid(), city:'Lahore'};
-    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount, currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no,
+    const typed = mine('bus', info), hit = myBus.find(x=>+x.invLine===i), own = hit ? null : typed.find(x=>from.has(x.id)) || typed.find(x=>!info.count || num(x.buses)===info.count);
+    const r = hit || (own ? {...own, own:true} : {id:Store.uid(), city:'Lahore'});
+    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount||r.amount||'', currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no,
       type: r.type || (info.count ? '' : info.text), notes: r.notes || `From invoice ${no}`});
     await Store.save('bus', r, true); nb++;
   }
-  for(const r of myBus) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='bus') await Store.remove('bus', r.id);
+  for(const r of myBus) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='bus') await (r.own ? letGo('bus', r) : Store.remove('bus', r.id));
   // OOH: book as many sites as the line says, using free sites first, else "to be assigned" rows
   const myOoh = Store.all('ooh').filter(r=>r.invoiceId===rec.id);
   for(const [i, info] of lines.entries()){ if(!info || info.kind!=='ooh') continue;
     const have = myOoh.filter(r=>+r.invLine===i), want = info.count || 1, per = info.amount ? String(Math.round(num(info.amount)/want)) : '';
-    const book = {...clientFor(info, rec), billing:'Paid', amount: per, currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no};
-    for(const r of have.slice(want)){ if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
+    const book = {...clientFor(info, rec), ...(per?{amount: per}:{}), currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no};
+    for(const r of have.slice(want)){ if(r.own) await letGo('ooh', r); else if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
     const keep = have.slice(0, want);
-    for(const r of keep){ Object.assign(r, book); await Store.save('ooh', r, true); }
+    for(const r of keep){ Object.assign(r, book, {billing:r.billing||'Paid'}); await Store.save('ooh', r, true); }
     let need = want - keep.length;
+    for(const r of mine('ooh', info).sort((a,b)=>from.has(b.id)-from.has(a.id))){ if(need<=0) break; await Store.save('ooh', {...r, ...book, billing:r.billing||'Paid', own:true}, true); need--; }
     for(const r of Store.all('ooh').filter(r=>!isBooked(r) && !r.placeholder).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''),undefined,{numeric:true}))){
-      if(need<=0) break; Object.assign(r, book); await Store.save('ooh', r, true); need--; }
+      if(need<=0) break; Object.assign(r, book, {billing:'Paid'}); await Store.save('ooh', r, true); need--; }
     for(let k=0; k<need; k++){ const n = keep.length + (want - keep.length - need) + k + 1;
-      await Store.save('ooh', {id:Store.uid(), code:`INV${no}-${i+1}.${n}`, location:'To be assigned', city:'Lahore', placeholder:true, ...book}, true); }
+      await Store.save('ooh', {id:Store.uid(), code:`INV${no}-${i+1}.${n}`, location:'To be assigned', city:'Lahore', placeholder:true, billing:'Paid', ...book}, true); }
     no2 += want;
   }
-  for(const r of myOoh) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='ooh'){ if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
+  for(const r of myOoh) if(!lines[+r.invLine] || lines[+r.invLine].kind!=='ooh'){ if(r.own) await letGo('ooh', r); else if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
   return {bus:nb, ooh:no2};
 }
 window.syncInvoiceBookings = syncInvoice;
-window.invoiceLineKind = it => lineInfo(it)?.kind || '';   // 'bus' / 'ooh' / '' (booth, sponsorship, other)
+window.invoiceLineKind = it => it.kind==='gift' ? 'gift' : lineInfo(it)?.kind || '';   // 'bus' / 'ooh' / '' (booth, sponsorship, other)
 async function syncAll(){
   let b = 0, o = 0; for(const rec of Store.all('doc').filter(x=>x.type==='invoice')){ const r = await syncInvoice(rec); b += r.bus; o += r.ooh; }
   toast(`Updated from invoices: ${b} bus line${b===1?'':'s'}, ${o} OOH site${o===1?'':'s'}`); A.render();
@@ -269,9 +279,9 @@ function viewOOH(m){
     ${some(all,'type')?`<select id="ft" aria-label="Type"><option value="">All types</option>${used('ooh','type').map(t=>`<option ${f.type===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
     ${used('ooh','city').length>1?`<select id="fc" aria-label="City"><option value="">All cities</option>${used('ooh','city').map(t=>`<option ${f.city===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}`:''}
     ${open?`<span class="warn small">${open} billboard${open>1?'s have':' has'} no location yet</span>`:''}</div>
-  ${view==='client' ? `<div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Billboards</th><th>Locations</th><th>Payment</th>${MONEYH}<th></th></tr></thead><tbody>
+  ${view==='client' ? `<div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Billboards</th><th>Locations</th><th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
     ${cl.map(c=>{ const i = clients.indexOf(c), w = c.sites.filter(x=>!noLoc(x)), left = c.sites.length-w.length; return `<tr data-c="${i}" style="cursor:pointer"><td class="bname">${esc(c.name)}</td><td><b>${c.sites.length}</b></td><td>${w.slice(0,2).map(x=>esc(x.location)).join('<br>')}${w.length>2?`<br>+ ${w.length-2} more`:''}${left?`<div class="muted">${w.length?left+' not':'Not'} decided yet</div>`:''}</td><td>${[...new Set(c.sites.map(x=>x.billing).filter(Boolean))].map(billTag).join(' ')}</td>${moneyCells(c.sites)}
-      <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${i}">Make invoice</button>`:''}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty">No billboards booked yet.</div></td></tr>'}</tbody></table></div>`
+      <td class="num" onclick="event.stopPropagation()">${invCell(c.sites, i)}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty">No billboards booked yet.</div></td></tr>'}</tbody></table></div>`
   : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${ed?'<th><input type="checkbox" id="selall" aria-label="Select all"></th>':''}<th>Location</th><th>Client</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'size')?'<th>Size</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th>${MONEYH}</tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer">${ed?`<td onclick="event.stopPropagation()"><input type="checkbox" data-sel="${esc(r.id)}" aria-label="Select" ${f.sel.has(r.id)?'checked':''}></td>`:''}
     <td>${noLoc(r)?'<span class="muted">Not decided yet</span>':`<b>${esc(r.location)}</b>`}${safeUrl(r.mapLink)?` <a class="small" href="${esc(safeUrl(r.mapLink))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">map</a>`:''}<div class="small muted">${esc([r.code,r.city].filter(Boolean).join(' · '))}</div></td>
@@ -293,9 +303,7 @@ function viewOOH(m){
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({'Site code':r.code||'', Location:r.location||'', City:r.city||'', Type:r.type||'', Size:r.size||'', Faces:r.faces||'', Lighting:r.light||'',
     ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?'Booked':'Available', 'Booked by':clientName(r), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'',
     'Design status':r.design||'', 'Design file':r.designLink||'', 'Map link':r.mapLink||'', Notes:r.notes||''})), 'OOH sites', `Solar-Storage-2027-OOH-sites.xlsx`);
-  $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const c = clients[+b.dataset.inv];
-    const items = [{title:`${c.sites.length} Billboard${c.sites.length>1?'s':''} (Main sites)`, desc:c.sites.map(s=>[s.location||s.code, s.city, s.size].filter(Boolean).join(' · ')).slice(0,6).join('\n')+(c.sites.length>6?`\n+ ${c.sites.length-6} more sites`:''), amount: c.amount ? String(c.amount) : ''}];
-    A.openInvoice(c.brandId, {company: c.brandId ? (Store.get('brand',c.brandId)?.company || c.name) : c.name, brandName:c.name, items, currency:c.cur, amount:String(c.amount||'')}); });
+  wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(clients[+b.dataset.inv].sites[0], 'ooh'));
   // select several available sites and book them together
   const selbar = () => { const el = $('#oselbar',m); if(!el) return; const ids = [...f.sel].filter(id=>Store.get('ooh',id));
     if(!ids.length){ el.innerHTML=''; return; }
@@ -335,6 +343,31 @@ const menu = inner => `<details class="menu"><summary class="btn">More</summary>
 const some = (list, k) => list.some(r=>r[k]);
 
 
+// the invoice(s) a client's bookings are on; the same invoice shows on Buses, OOH and Gifting when it covers them all
+const KN = {bus:'Buses', ooh:'OOH', gift:'Gifting'};
+const invOf = list => [...new Set(list.map(r=>r.invoiceId).filter(Boolean))].map(id=>Store.get('doc',id)).filter(Boolean);
+const covers = doc => { const k = new Set((doc.data?.items||[]).map(it=>lineInfo(it)?.kind).filter(Boolean)); if((doc.data?.items||[]).some(it=>it.kind==='gift')) k.add('gift'); return ['bus','ooh','gift'].filter(x=>k.has(x)); };
+const invCell = (list, key) => { if(!A.can('docs')) return ''; const inv = invOf(list);
+  return `<div class="invc">${inv.map(d=>{ const c = covers(d); return `<button class="btn sm inv" data-see="${esc(d.id)}" title="Open invoice ${esc(d.data?.number||'')}">${icon('doc')}Invoice ${esc(d.data?.number||'')}${c.length>1?`<small>${c.map(x=>KN[x]).join(' + ')}</small>`:''}</button>`; }).join('')}<button class="btn sm ${inv.length?'ghost':''}" data-inv="${esc(key)}" ${inv.length?'title="Make a new invoice" aria-label="Make a new invoice"':''}>${inv.length?'+ New':'Make invoice'}</button></div>`; };
+const wireSee = m => $$('[data-see]',m).forEach(b=> b.onclick = ()=> A.viewItem('doc', b.dataset.see));
+// one invoice for everything a client has: tick what goes on it
+function makeInvoice(rec, kind){
+  const name = clientName(rec), who = String(name).trim().toLowerCase(), all = k => Store.all(k).filter(r=> isBooked(r) && String(clientName(r)).trim().toLowerCase()===who);
+  const pick = k => { const l = all(k), open = l.filter(r=>!invOf([r]).length); return open.length ? open : l; };
+  const have = ['bus','ooh','gift'].map(k=>({k, l:pick(k)})).filter(x=>x.l.length), c0 = cur(pick(kind)[0]||rec);
+  const go = kinds => { const items = [], ids = [], old = new Set();
+    for(const {k,l} of have.filter(x=>kinds.includes(x.k))){ l.forEach(r=>{ ids.push(r.id); if(r.invoiceId) old.add(r.invoiceId); });
+      const v = r => { const c = cur(r), n = A_(r); return c===c0 ? n : Math.round(A.sum2([{currency:c, a:n}], x=>x.a)[c0==='USD'?'usd':'pkr']); }, sum = x => { const t = x.reduce((a,r)=>a+v(r),0); return t ? String(t) : ''; };
+      if(k==='bus') l.forEach(r=> items.push({kind:'bus', title:`${r.buses||''} BUSES`.trim(), desc:[r.type, r.route].filter(Boolean).join(' · '), amount:sum([r])}));
+      if(k==='ooh') items.push({kind:'ooh', title:`${l.length} Billboard${l.length>1?'s':''} (Main sites)`, desc:l.filter(r=>!noLoc(r)).map(r=>[r.location, r.city, r.size].filter(Boolean).join(' · ')).slice(0,6).join('\n'), amount:sum(l)});
+      if(k==='gift') l.forEach(r=> items.push({kind:'gift', title:`${r.qty||''} ${r.item||'Gift items'}`.trim(), desc:[r.branding, r.specs].filter(Boolean).join(' · '), amount:sum([r])})); }
+    const b = rec.brandId ? Store.get('brand', rec.brandId) : null, total = items.reduce((t,x)=>t+num(x.amount),0);
+    A.openInvoice(b ? b.id : '', {company: b?.company || name, brandName:name, items, currency:c0, amount: total ? String(total) : '', fromBookings:ids, replaces:[...old]}); };
+  if(have.length<2) return go([kind]);
+  modal({title:`New invoice for ${name}`, narrow:true, body:`<p style="margin:0">What should be on this invoice?</p><div class="ichk">${have.map(({k,l})=>`<label><input type="checkbox" value="${k}" ${k===kind||l.some(r=>!invOf([r]).length)||invOf(all(kind)).length?'checked':''}><span><b>${KN[k]}</b><small>${k==='ooh'?`${l.length} billboard${l.length>1?'s':''}`:k==='bus'?`${l.reduce((t,r)=>t+num(r.buses),0)} buses`:`${l.reduce((t,r)=>t+num(r.qty),0).toLocaleString()} items`}${invOf(l).length?` · already on invoice ${esc(invOf(l).map(d=>d.data?.number).join(', '))}`:''}</small></span><b>${show(tot(l,A_))||'No amount'}</b></label>`).join('')}</div>`,
+    foot:`<button class="btn pri" id="ok">Make invoice</button>`, onMount(el, close){ $('#ok',el).onclick = ()=>{ const k = $$('.ichk input:checked',el).map(i=>i.value); if(!k.length){ toast('Tick at least one'); return; } close(); go(k); }; }});
+}
+
 // ================= BUSES =================
 function busModal(bus, pre){
   const isNew = !bus; const r = bus ? structuredClone(bus) : {id:Store.uid(), clientType:'brand', buses:'3', city:'Lahore', ...(pre||{})};
@@ -364,10 +397,10 @@ function viewBuses(m){
   <div class="xbar"><input type="search" id="q" placeholder="Search client" value="${esc(f.q)}">
     <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select>
     <span class="muted small">${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
-  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Buses</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'route')?'<th>Route</th>':''}${some(list,'busNos')?'<th>Bus numbers</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th>${MONEYH}<th></th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Buses</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'route')?'<th>Route</th>':''}${some(list,'busNos')?'<th>Bus numbers</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${esc(r.buses||'')}</b> <span class="muted">${esc(r.city||'')}</span></td>${some(list,'type')?`<td>${esc(r.type||'')}</td>`:''}${some(list,'route')?`<td>${esc(r.route||'')}</td>`:''}${some(list,'busNos')?`<td>${esc(r.busNos||'')}</td>`:''}
     ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${billTag(r.billing)}</td>${moneyCells([r])}
-    <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">Make invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No bus bookings here.</div></td></tr>`}
+    <td class="num" onclick="event.stopPropagation()">${invCell([r], r.id)}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No bus bookings here.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
@@ -377,9 +410,7 @@ function viewBuses(m){
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('busCols','Bus columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Buses:num(r.buses)||'', Type:r.type||'', City:r.city||'', Route:r.route||'', 'Bus numbers':r.busNos||'',
     ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'', 'Design status':r.design||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Buses', 'Solar-Storage-2027-Buses.xlsx');
-  $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('bus', b.dataset.inv); const name = clientName(r);
-    A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
-      items:[{title:`${r.buses||''} BUSES`.trim(), desc:[r.type, r.route].filter(Boolean).join(' · '), amount:r.amount||''}], currency:cur(r), amount:String(r.amount||'')}); });
+  wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(Store.get('bus', b.dataset.inv), 'bus'));
 }
 
 // ---------- Gifting: corporate gifts & branded giveaways for exhibitors, sponsors or other clients ----------
@@ -416,10 +447,10 @@ function viewGifting(m){
   <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">
     <select id="fs" aria-label="Status"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
     <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select></div>
-  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'delivery')?'<th>Delivery</th>':''}<th>Payment</th>${MONEYH}<th></th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'delivery')?'<th>Delivery</th>':''}<th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${r.qty?num(r.qty).toLocaleString():''}</b> ${esc(r.item||'items')}${r.specs?`<div class="small muted">${esc(r.specs)}</div>`:''}</td>${some(list,'branding')?`<td>${esc(r.branding||'')}</td>`:''}
     ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stTag(r.status)}</td>${some(list,'delivery')?`<td>${r.delivery?esc(fmtShort(r.delivery)):''}</td>`:''}<td>${billTag(r.billing)}</td>${moneyCells([r])}
-    <td class="num" onclick="event.stopPropagation()">${A.can('docs')?`<button class="btn sm" data-inv="${esc(r.id)}">Make invoice</button>`:''}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No gifting yet.</div></td></tr>`}
+    <td class="num" onclick="event.stopPropagation()">${invCell([r], r.id)}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No gifting yet.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
@@ -430,8 +461,6 @@ function viewGifting(m){
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('giftCols','Gifting columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Item:r.item||'', Quantity:num(r.qty)||'', 'Unit price':num(r.unit)||'', Branding:r.branding||'', Specs:r.specs||'',
     ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:r.status||'', Delivery:r.delivery||'', Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
-  $$('[data-inv]',m).forEach(b=> b.onclick = ()=>{ const r = Store.get('gift', b.dataset.inv); const name = clientName(r);
-    A.openInvoice(r.brandId, {company: r.brandId ? (Store.get('brand',r.brandId)?.company || name) : name, brandName:name,
-      items:[{title:`${r.qty||''} ${r.item||'Gift items'}`.trim(), desc:[r.branding, r.specs].filter(Boolean).join(' · '), amount:r.amount||''}], currency:cur(r), amount:String(r.amount||'')}); });
+  wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(Store.get('gift', b.dataset.inv), 'gift'));
 }
 })();

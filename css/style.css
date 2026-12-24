@@ -627,3 +627,10 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 .sum-p{display:block;margin-top:6px;color:var(--muted);font-size:13px}
 @media(max-width:1150px){.sum-f b{font-size:18px}.sum-n{padding:18px}}
 @media(max-width:700px){.sumc{grid-template-columns:1fr}.sum-n{padding:15px 18px}.sum-n b{font-size:30px}.sum-m{padding:14px 18px}.sum-f{grid-template-columns:1fr 1fr}.sum-f>div:first-child{grid-column:1/-1}}
+
+/* invoices on the booking lists */
+.invc{display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.btn.inv{background:#edf6e9;border-color:#bcd9b6;color:#17512a;font-weight:600}.btn.inv:hover{background:#dff0d8}.btn.inv small{font-weight:500;font-size:12px;color:#3d6a48;margin-left:2px}
+.ichk{display:grid;gap:8px}.ichk label{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:12px;padding:11px 14px;cursor:pointer}.ichk label:has(:checked){border-color:var(--green);background:#f0f8ec}
+.ichk span{flex:1}.ichk span b,.ichk small{display:block}.ichk small{color:var(--muted);font-size:13px}
+.main .invc{flex-wrap:nowrap}.invc .btn{white-space:nowrap}.invc .ghost{padding:4px 6px;color:var(--green)}
