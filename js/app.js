@@ -55,8 +55,12 @@ const KS = ['bus','ooh','gift'];
 const entries = (b, k) => { const o = String(b[k+'Amount']??'').trim(); return o!=='' ? [{currency:b.currency, a:num(o)}] : bookOf(b,k).map(r=>({currency:curOf(r), a:num(r.amount)})); };
 const mix = t => t.p && t.u ? money(t.pkr) : t.u ? money(t.u,'USD') : t.p ? money(t.p) : '';
 const strays = () => { const by = {}, names = new Set(brands().map(b=>lc(b.name))); for(const k of KS) for(const r of Store.all(k)) if(r.clientType==='other' && lc(r.clientName) && !names.has(lc(r.clientName))) ((by[lc(r.clientName)] ||= {name:r.clientName, bus:[], ooh:[], gift:[]})[k]).push(r); return Object.values(by); };
-const gotTotal = k => sum2([...brands().flatMap(b=>String(b[k+'Received']??'').trim()!=='' ? [{currency:b.currency, a:num(b[k+'Received'])}] : bookOf(b,k).map(r=>({currency:curOf(r), a:num(r.received)}))), ...strays().flatMap(x=>x[k].map(r=>({currency:curOf(r), a:num(r.received)})))], x=>x.a);
-const kindTotal = k => sum2([...brands().flatMap(b=>entries(b,k)), ...strays().flatMap(x=>x[k].map(r=>({currency:curOf(r), a:num(r.amount)})))], x=>x.a);
+// buses, billboards and gifting count in the totals only once they are Confirmed or Payment done
+const sure = r => window.bookingSure ? window.bookingSure(r) : true;
+const sureKind = (b, k) => { const l = bookOf(b,k); return l.length ? l.some(sure) : statusOf(b)==='Confirmed'; };
+const typed = (b, k, f) => String(b[k+f]??'').trim()!=='';
+const gotTotal = k => sum2([...brands().flatMap(b=>typed(b,k,'Received') ? (sureKind(b,k) ? [{currency:b.currency, a:num(b[k+'Received'])}] : []) : bookOf(b,k).filter(sure).map(r=>({currency:curOf(r), a:num(r.received)}))), ...strays().flatMap(x=>x[k].filter(sure).map(r=>({currency:curOf(r), a:num(r.received)})))], x=>x.a);
+const kindTotal = k => sum2([...brands().flatMap(b=>typed(b,k,'Amount') ? (sureKind(b,k) ? entries(b,k) : []) : bookOf(b,k).filter(sure).map(r=>({currency:curOf(r), a:num(r.amount)}))), ...strays().flatMap(x=>x[k].filter(sure).map(r=>({currency:curOf(r), a:num(r.amount)})))], x=>x.a);
 function rateModal(){ modal({title:'Dollar rate', narrow:true,
   body:`<label class="f">1 USD = how many PKR<input id="rt" type="number" step="any" min="1" value="${usdRate()}"></label><p class="small muted" style="margin:0">Used only to show totals in both currencies. It does not change any brand, invoice or payment.</p>`,
   foot:`<button class="btn pri" data-ok>Save</button>`,
@@ -234,7 +238,7 @@ function viewDashboard(m){
       <div class="tot2"><b>${money(T.pkr)}</b><b class="alt">${money(T.usd,'USD')}</b></div>
       <div class="mbar" role="img" aria-label="${pct}% received"><i style="width:${Math.min(100,pct)}%"></i></div>
       <div class="dpay-r"><div><span><i class="key in"></i>Received (${pct}%)</span><b>${money(C.pkr)}</b><small>${money(C.usd,'USD')}</small></div><div class="due"><span><i class="key"></i>Still to collect</span><b>${money(T.pkr-C.pkr)}</b><small>${money(T.usd-C.usd,'USD')}</small></div></div>
-      <p class="dl" style="margin-top:16px">Booked separately</p><div class="dx">${extra.map(x=>`<a href="#${x.h}">${icon(x.ic)}<span>${x.l}<b>${money(x.pkr)}</b><small>${money(x.usd,'USD')}</small>${x.pkr?`<small class="dxr">Received<em>${Math.round(x.got.pkr).toLocaleString()}</em>Balance<em>${Math.round(x.pkr-x.got.pkr).toLocaleString()}</em></small>`:''}</span></a>`).join('')}</div>
+      <p class="dl" style="margin-top:16px">Booked separately (confirmed only)</p><div class="dx">${extra.map(x=>`<a href="#${x.h}">${icon(x.ic)}<span>${x.l}<b>${money(x.pkr)}</b><small>${money(x.usd,'USD')}</small>${x.pkr?`<small class="dxr">Received<em>${Math.round(x.got.pkr).toLocaleString()}</em>Balance<em>${Math.round(x.pkr-x.got.pkr).toLocaleString()}</em></small>`:''}</span></a>`).join('')}</div>
       <p class="dall"><span>Everything together</span><b>${money(every.pkr)}</b><b>${money(every.usd,'USD')}</b></p>
       <p class="small muted" style="margin:2px 0 0">Received ${money(everyGot)} · Balance ${money(every.pkr-everyGot)}</p>
       <p class="small muted" style="margin:8px 0 0">1 USD = ${usdRate()} PKR (${esc(fmtShort(st.usdRateDate))})${Store.me.role==='admin'?' · <button class="lnk in" id="rate">Change rate</button>':''}</p></section>

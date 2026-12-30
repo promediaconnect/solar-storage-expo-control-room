@@ -35,10 +35,12 @@ const brandOptions = sel => A.brands().sort((a,b)=>a.name.localeCompare(b.name))
 const BILL = {'Paid':'Client pays','FOC (free)':'Free','Included in sponsorship':'In sponsorship'};
 const billTag = b => !b ? '' : `<span class="tag ${b==='Paid'?'st-Confirmed':b.startsWith('FOC')?'Planned':'Diamond'}">${esc(BILL[b]||b)}</span>`;
 const cur = r => A.curOf(r);
-// Status of a booking. Until someone picks one it follows the booking: fully received = Payment done, on an invoice = Proposed, else Prospect
+// Status of a booking. Until someone picks one it follows the booking: fully received = Payment done, partly received = Confirmed, on an invoice = Proposed, else Prospect
 const STAGES = [['Prospect','Still talking'],['Proposed','Invoice sent'],['Confirmed','Client said yes'],['Payment done','Full amount received']];
 const fullyPaid = r => num(r.amount)>0 && num(r.received)>=num(r.amount);
-const stageOf = r => r.stage || (fullyPaid(r) ? 'Payment done' : r.invoiceId ? 'Proposed' : 'Prospect');
+const stageOf = r => r.stage || (fullyPaid(r) ? 'Payment done' : num(r.received)>0 ? 'Confirmed' : r.invoiceId ? 'Proposed' : 'Prospect');
+const isSure = r => ['Confirmed','Payment done'].includes(stageOf(r));   // only these count in the totals
+window.bookingSure = isSure;
 const stageTag = (st, n) => `<span class="tag st-${st.replace(' ','')}">${st}${n?` · ${n}`:''}</span>`;
 const stageTags = list => { const c = STAGES.map(([v])=>[v, list.filter(r=>stageOf(r)===v).length]).filter(x=>x[1]); return c.map(([v,n])=>stageTag(v, c.length>1?n:0)).join(' '); };
 const stageBtns = () => `<div class="fstat" role="group" aria-label="Status">${STAGES.map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`;
@@ -54,11 +56,12 @@ const moneyCells = list => { const a = tot(list,A_), r = tot(list,R_), b = tot(l
   const kinds = [...new Set(list.map(x=>x.billing).filter(x=>x && x!=='Paid'))].map(x=>BILL[x]||x);   // given free or part of a sponsorship
   return `<td class="num">${show(a)}${kinds.map(k=>`<div class="small muted">${esc(k)}</div>`).join('')}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u),pkr:Math.abs(b.pkr)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
 const MONEYH = '<th class="num">Amount</th><th class="num">Received</th><th class="num">Balance</th>';
-// page summary: how many on the left; amount, received, balance on the right with a bar for what has come in
-const summary = (ic, n, word, facts, list) => { const [a,r,b] = [A_,R_,B_].map(g=>tot(list,g)), pc = a.pkr>0 ? Math.max(0, Math.round(r.pkr/a.pkr*100)) : 0;
+// page summary, confirmed bookings only: how many on the left; amount, received, balance on the right with a bar for what has come in
+const summary = (ic, count, one, many, list0, extra='') => { const list = list0.filter(isSure), n = count(list), rest = count(list0)-n, cl = new Set(list.map(clientName)).size;
+  const word = `${n===1?one:many} confirmed`, facts = [n?`${cl} client${cl===1?'':'s'}`:'', rest>0?`${rest.toLocaleString()} not confirmed yet`:'', extra].filter(Boolean).join(' · '); const [a,r,b] = [A_,R_,B_].map(g=>tot(list,g)), pc = a.pkr>0 ? Math.max(0, Math.round(r.pkr/a.pkr*100)) : 0;
   const fig = (l, t, c) => `<div class="${c}"><span>${l}</span><b>${money(t.pkr)}</b><small>${money(t.usd,'USD')}</small></div>`;
-  return `<section class="sumc"><div class="sum-n">${icon(ic)}<div><b>${n}</b><span>${word}</span><small>${facts}</small></div></div>
-    <div class="sum-m"><div class="sum-f">${fig('Amount',a,'')}${fig('Received',r,'in')}${fig('Balance',b,'out')}</div><div class="sum-b" role="img" aria-label="${pc}% received"><i style="width:${Math.min(100,pc)}%"></i></div><small class="sum-p">${a.pkr ? `${pc}% received` : 'No amounts yet'}</small></div></section>`; };
+  return `<section class="sumc"><div class="sum-n">${icon(ic)}<div><b>${n.toLocaleString()}</b><span>${word}</span><small>${facts}</small></div></div>
+    <div class="sum-m"><div class="sum-f">${fig('Amount',a,'')}${fig('Received',r,'in')}${fig('Balance',b,'out')}</div><div class="sum-b" role="img" aria-label="${pc}% received"><i style="width:${Math.min(100,pc)}%"></i></div><small class="sum-p">${a.pkr ? `${pc}% received · confirmed bookings only` : n ? 'No amounts written on the confirmed bookings yet' : 'The total shows here when a booking is Confirmed or Payment done'}</small></div></section>`; };
 // shares one received amount over several bookings: fills each one up, the last takes any extra
 const spread = (total, amounts) => { let left = total; return amounts.map((a,i)=>{ const x = i===amounts.length-1 ? left : Math.min(left, a||0); left -= x; return x; }); };
 const designTag = d => d ? `<span class="tag ${d==='Installed'||d==='Printed'?'st-Confirmed':d==='Removed'?'st-Lead':'st-Booked'}">${esc(d)}</span>` : '<span class="muted small">—</span>';
@@ -281,14 +284,14 @@ function viewOOH(m){
   const list = all.filter(r=> (!f.status || (f.status==='available' ? !isBooked(r) : isBooked(r) && (f.status==='booked' || stageOf(r)===f.status))) && (!f.type||r.type===f.type) && (!f.city||r.city===f.city)
     && (!f.client || (f.client==='__other' ? r.clientType==='other' && isBooked(r) : r.brandId===f.client))
     && (!q || `${r.code} ${r.location} ${r.city} ${r.type} ${r.size} ${clientName(r)} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
-  const booked = all.filter(isBooked), foc = booked.filter(r=>(r.billing||'').startsWith('FOC'));
+  const booked = all.filter(isBooked);
   const ed = A.can('ooh'), xc = cols('oohCols');
   // per-client summary
   const byClient = {}; booked.forEach(r=>{ const k = r.clientType==='other' ? 'o:'+r.clientName : 'b:'+r.brandId; (byClient[k] ||= {name:clientName(r), brandId:r.brandId, sites:[], amount:0, cur:cur(r)}); byClient[k].sites.push(r); byClient[k].amount += num(r.amount); });
   const clients = Object.values(byClient).sort((a,b)=>b.sites.length-a.sites.length);
   const open = all.filter(r=>isBooked(r) && noLoc(r)).length, cl = clients.filter(c=>(!f.status || c.sites.some(r=>stageOf(r)===f.status))).filter(c=>!q || `${c.name} ${c.sites.map(x=>x.location).join(' ')}`.toLowerCase().includes(q));
   m.innerHTML = A.topbar('OOH / Billboards', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="imp">Import a list (Excel)</button><button id="bulk">Paste many sites</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add billboards</button>`:'')) +
-  summary('board', booked.length, `billboard${booked.length===1?'':'s'} booked`, `${clients.length} client${clients.length===1?'':'s'} · ${foc.length} given free`, booked) + `
+  summary('board', l=>l.length, 'billboard', 'billboards', booked) + `
   <div class="xtabs"><button data-ov="client" class="${view==='client'?'on':''}">By client <em>${clients.length}</em></button><button data-ov="site" class="${view==='site'?'on':''}">All sites <em>${all.length}</em></button></div>
   <div class="xbar"><input type="search" id="q" placeholder="Search client or location" value="${esc(f.q)}">
     ${view==='site'?`<select id="fs" aria-label="Status"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>All booked</option>${stageOpts(f.status)}</select>
@@ -408,10 +411,9 @@ function viewBuses(m){
   const all = Store.all('bus').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
   const q = f.q.toLowerCase();
   const list = all.filter(r=> (!f.stage || stageOf(r)===f.stage) && (!q || `${clientName(r)} ${r.type} ${r.city} ${r.route} ${r.busNos} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
-  const total = all.reduce((t,r)=>t+num(r.buses),0), foc = all.filter(r=>(r.billing||'').startsWith('FOC')).reduce((t,r)=>t+num(r.buses),0);
   const xc = cols('busCols'), ed = A.can('ooh');
   m.innerHTML = A.topbar('Buses', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add buses</button>`:'')) +
-  summary('bus', total, `bus${total===1?'':'es'} booked`, (n=>`${n} client${n===1?'':'s'} · ${foc} given free`)(new Set(all.map(clientName)).size), all) + `
+  summary('bus', l=>l.reduce((t,r)=>t+num(r.buses),0), 'bus', 'buses', all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client" value="${esc(f.q)}">
     <select id="fb" aria-label="Status"><option value="">All statuses</option>${stageOpts(f.stage)}</select>
     <span class="muted small">${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
@@ -457,11 +459,11 @@ function viewGifting(m){
   const all = Store.all('gift').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
   const q = f.q.toLowerCase();
   const list = all.filter(r=> (!f.stage || stageOf(r)===f.stage) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
-  const units = all.reduce((t,r)=>t+num(r.qty),0), xc = cols('giftCols'), ed = A.can('ooh');
+  const xc = cols('giftCols'), ed = A.can('ooh');
   const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
   const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
   m.innerHTML = A.topbar('Gifting', menu(`<button id="xls">Download Excel</button>${ed?`<button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting</button>`:'')) +
-  summary('gift', units.toLocaleString(), `gift item${units===1?'':'s'}`, (n=>`${n} client${n===1?'':'s'} · ${delivered.toLocaleString()} delivered`)(new Set(all.map(clientName)).size), all) + `
+  summary('gift', l=>l.reduce((t,r)=>t+num(r.qty),0), 'gift item', 'gift items', all, delivered?`${delivered.toLocaleString()} delivered`:'') + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">
     <select id="fb" aria-label="Status"><option value="">All statuses</option>${stageOpts(f.stage)}</select></div>
   <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'status')?'<th>Progress</th>':''}${some(list,'delivery')?'<th>Delivery</th>':''}${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
