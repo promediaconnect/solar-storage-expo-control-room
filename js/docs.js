@@ -72,7 +72,7 @@ function defaults(type, brand, S){
   if(type==='invoice'){ const layout = num(b.received)>0 ? 'received' : 'booth';
     return {...base, number:String(S.invoiceNext), layout, ...invoiceLayout(layout, base), discount:'', discountLabel:'Discount', terms:S.invoiceTerms, showSponsor:true, dueMode:'due', dueLabel:'Total due'}; }
   if(type==='booking') return {...base, blank:false, signatory:b.contact||'', signDesignation:b.designation||'', terms:S.bookingTerms, signDate:''};
-  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`, payMode: num(b.received)>0 ? 'advance' : 'none', payLine1: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l1, payLine2: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l2};
+  if(type==='confirmation') return {...base, title:`EXHIBITOR PARTICIPATION DETAILS - SOLAR & STORAGE EXPO 2027`, salutation:`M/S ${b.company||b.name||''}`, stallLabel:STALL_TYPES.raw.label, payMode: num(b.received)>0 ? 'advance' : 'none', payLine1: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l1, payLine2: PAY_MODES[num(b.received)>0 ? 'advance' : 'none'].l2};
   if(type==='contract'){ const tier = b.sponsor && b.sponsor!=='None' ? b.sponsor : '';
     return {...base, layout:'sponsor', number:'SSP-C-'+String(S.contractNext).padStart(3,'0'), balanceDue:'2 months before the exhibition', terms:S.contractTerms, signatory:b.contact||'', signDesignation:b.designation||'',
       city: (b.address||'Lahore').split(',').pop().trim() || 'Lahore', invTitle:'INVITATION TO PARTICIPATE AT SOLAR AND STORAGE PAKISTAN EXPO 2027',
@@ -88,7 +88,7 @@ const F = {
   common:[['company','Company / billed to'],['brandName','Brand name'],['sponsor','Sponsorship','sponsor'],['hall','Hall no.'],['booths','Booth no(s).'],['sqm','Area (SQM)'],['currency','Currency','cur'],['amount','Total amount','num'],['received','Amount received','num'],['date','Document date','date']],
   invoice:[['layout','Invoice format','layout'],['number','Invoice no.'],['showSponsor','Show sponsor tag next to name','bool'],['showReceived','Show “Amount Received” line','bool'],['dueMode','Last line (big amount)','duemode'],['dueLabel','Last line text (editable)'],['dueAmount','Last line amount — only for “Custom text” (empty = total due)'],['discount','Discount — amount (e.g. 50000) or percent (e.g. 10%), leave empty for none'],['discountLabel','Discount name (e.g. Early-bird discount)'],['items','Description lines','items'],['terms','Terms & conditions (one per line)','area']],
   booking:[['blank','Print as a blank form (no filled values)','bool'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['signatory','Authorized signatory'],['signDesignation','Signatory designation'],['signDate','Signing date','date'],['terms','Payment terms (one per line)','area']],
-  confirmation:[['title','Heading'],['salutation','Dear …'],['payMode','Payment status','paymode'],['payLine1','Payment line 1 (editable)'],['payLine2','Payment line 2 (editable, leave empty to hide)']],
+  confirmation:[['title','Heading'],['salutation','Dear …'],['stallLabel','Stall type','stalltype'],['payMode','Payment status','paymode'],['payLine1','Payment line 1 (editable)'],['payLine2','Payment line 2 (editable, leave empty to hide)']],
   contract:[['layout','Contract format','ctlayout'],['city','City (under the company name)'],['invTitle','Heading'],['intro','Opening text (edit freely)','area'],['category','Sponsorship category'],['amountLabel','Amount label'],['includes','Includes — one per line','area'],['letterTerms','Terms & conditions — one per line, “Label: text” makes the label bold','area'],['closing','Closing line'],['regards','Sign-off'],['signer','Signed by'],['number','Contract no.'],['contact','Contact person'],['designation','Designation'],['phone','Phone'],['email','Email'],['address','Address'],['ntn','NTN'],['balanceDue','Balance due'],['signatory','Exhibitor signatory'],['signDesignation','Signatory designation'],['terms','Terms (one per line)','area']]
 };
 
@@ -105,6 +105,13 @@ const PAY_MODES = {
   hide:   {name:'Don’t show payment lines', l1:'', l2:''},
   custom: {name:'Custom text…', l1:'', l2:''}
 };
+// What the exhibitor gets: shown in the red “Includes” part of the confirmation letter
+const STALL_TYPES = {
+  raw:   {name:'Raw space', label:'Raw Space'},
+  shell: {name:'Shell scheme stall with furniture', label:'Shell Scheme Stall with Furniture'},
+  custom:{name:'Custom text…', label:''}
+};
+const stallKey = d => Object.keys(STALL_TYPES).find(k => k!=='custom' && STALL_TYPES[k].label===(d.stallLabel ?? 'Raw Space')) || 'custom';
 function payLines(d){
   const mode = d.payMode || (num(d.received)>0 ? 'advance' : 'hide');
   const fill = t => String(t||'').replace(/\{received\}/g, n0(d.received)).replace(/\{balance\}/g, n0(Math.max(0, num(d.amount)-num(d.received)))).replace(/\{amount\}/g, n0(d.amount));
@@ -199,7 +206,7 @@ function confirmation(d, S){
   const red = 'color:#e00;font-weight:700';
   // extra lines (sponsorship, balance, long booth lists or texts) push the footer down so nothing prints over it
   const [q1, q2] = payLines(d), wrap = (t, n) => Math.max(0, Math.ceil(String(t||'').length/n)-1);
-  const dy = Math.min(150, 25*((d.sponsor && d.sponsor!=='None' ? 1 : 0) + wrap('Stall no: '+(d.booths||''),72)) + (q1&&q2 ? 32 : 0) + 23*(wrap(q1,78)+wrap(q2,78)+wrap(d.title,62)));
+  const dy = Math.min(150, 25*((d.sponsor && d.sponsor!=='None' ? 1 : 0) + wrap('Stall no: '+(d.booths||''),72) + wrap((d.stallLabel||'')+': '+(d.sqm||'')+' SQM',66)) + (q1&&q2 ? 32 : 0) + 23*(wrap(q1,78)+wrap(q2,78)+wrap(d.title,62)));
   return `<div class="page" data-fmt="letter" style="${PG(950,1230)}font-family:'Times New Roman',Times,serif;font-size:19px;color:#111;padding:0 110px">
   <img src="${esc(img(S,'logo'))}" style="position:absolute;left:118px;top:42px;width:200px">
   <div style="position:absolute;left:110px;right:110px;top:184px">
@@ -208,7 +215,7 @@ function confirmation(d, S){
     <p style="margin:12px 0 0;line-height:1.28">We are pleased to confirm your participation so that your company can showcase your brand at Solar and Storage Pakistan Exhibition 2027, which is going to be held on 9<sup>th</sup> April to 11<sup>th</sup> April 2027 at Lahore Expo Center, Lahore</p>
     <p style="margin:46px 0 0">Please find below the proposed package:</p>
     <p style="margin:22px 0 0">Total Investment Amount: ${esc(d.currency)} ${n0(d.amount)}<span style="color:#e00">/-</span></p>
-    <div style="margin-top:22px;line-height:1.3;${red}">Includes:<br>Raw Space: ${esc(d.sqm)} SQM<br>Hall: ${esc(d.hall)}<br>Stall no: ${esc(d.booths)}${d.sponsor && d.sponsor!=='None'?'<br>Sponsorship: '+esc(d.sponsor)+' Sponsor':''}</div>
+    <div style="margin-top:22px;line-height:1.3;${red}">Includes:<br>${esc(String(d.stallLabel ?? 'Raw Space').trim() || 'Area')}: ${esc(d.sqm)} SQM<br>Hall: ${esc(d.hall)}<br>Stall no: ${esc(d.booths)}${d.sponsor && d.sponsor!=='None'?'<br>Sponsorship: '+esc(d.sponsor)+' Sponsor':''}</div>
     ${(()=>{ const [p1, p2] = payLines(d); return (p1?`<p style="margin:22px 0 0;font-weight:700">${esc(p1)}</p>`:'') + (p2?`<p style="margin:${p1?8:22}px 0 0;font-weight:700">${esc(p2)}</p>`:''); })()}
     <p style="margin:22px 0 0;line-height:1.25">Thank you for your kindness and support.<br><span style="font-family:Arial,sans-serif;font-size:17px">Best Regards,</span></p>
     ${S.pmSignature?`<img src="${esc(S.pmSignature)}" style="height:52px;margin:6px 0 -8px 220px">`:'<div style="height:44px"></div>'}
@@ -301,5 +308,5 @@ async function toPDF(container){
   return pdf.output('blob');
 }
 
-window.Docs = {DUE_MODES, PAY_MODES, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes, tierIncludesText};
+window.Docs = {DUE_MODES, PAY_MODES, STALL_TYPES, stallKey, TYPES, F, defaults, render, toPDF, INVOICE_LAYOUTS, invoiceLayout, CONTRACT_LAYOUTS, defaultIncludes, tierIncludesText};
 })();
