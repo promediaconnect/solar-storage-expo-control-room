@@ -5,7 +5,7 @@ One website for the whole 2027 expo team (9–11 April 2027, Lahore Expo Centre)
 | Screen | What it does |
 |---|---|
 | **Dashboard** | Countdown, booths booked per hall, SQM sold, contract value / received / outstanding, sponsors, onboarding progress, upcoming posts, recent activity |
-| **Floor Plans** | Hall 1, 2, 3 plans. Add a brand with booth numbers → it is drawn on its booths automatically (name + logo, coloured by sponsor tier). Click free booths to select and assign. Download one hall or all halls + exhibitor list as **PDF** |
+| **Floor Plans** | Hall 1, 2, 3, 4 plans. Add a brand with booth numbers → it is drawn on its booths automatically (name + logo, coloured by sponsor tier). Click free booths to select and assign. Download one hall or all halls + exhibitor list as **PDF** |
 | **Exhibitors & Booths** | The full sheet: logo, brand, hall, booth no., booth count, SQM, sponsor, status, contact, amount, received, balance. Search, filter, sort, add / edit / delete, export **Excel / CSV**. Booths that are not on any plan yet are allowed (“off plan”). Double bookings are flagged |
 | **Sponsors** | Title, Platinum, Diamond, Gold sponsors with their package |
 | **Onboarding & Reveals** | Per brand: WhatsApp group → Exhibitor/logo post → Final reveal post → Brand video (“we’re joining”), with date, link and note |
@@ -56,7 +56,7 @@ index.html            the app
 js/config.js          ← paste Supabase URL + key here
 js/app.js             screens
 js/map.js             hall plan drawing + map PDF
-js/maps-data.js       booth positions on the three hall plans
+js/maps-data.js       booth positions on the four hall plans
 js/docs.js            invoice / booking form / confirmation / contract designs
 js/store.js           database (demo = browser, live = Supabase)
 js/seed.js            starting exhibitor list taken from the hall plans

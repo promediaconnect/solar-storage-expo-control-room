@@ -1,10 +1,10 @@
 // Hall plans: booth geometry, live SVG map, PDF export.
 (function(){
 const {esc, parseBooths} = UI;
-const HALLS = ['1','2','3'];
+const HALLS = ['1','2','3','4'];
 // Vector plans (sharp at any size). The booths, numbers, names and sponsor tags are drawn live on top.
 const VECTOR = true;
-const IMG = VECTOR ? {1:ASSET('assets/plan_1.svg'), 2:ASSET('assets/plan_2.svg'), 3:ASSET('assets/plan_3.svg')} : {1:ASSET('assets/hall1.jpg'), 2:ASSET('assets/hall2.jpg'), 3:ASSET('assets/hall3.jpg')};
+const IMG = VECTOR ? {1:ASSET('assets/plan_1.svg'), 2:ASSET('assets/plan_2.svg'), 3:ASSET('assets/plan_3.svg'), 4:ASSET('assets/plan_4.svg')} : {1:ASSET('assets/hall1.jpg'), 2:ASSET('assets/hall2.jpg'), 3:ASSET('assets/hall3.jpg')};
 const SZ = h => (window.HALL_SIZE&&window.HALL_SIZE[h]) || [1600,1284];
 const W = 1600;
 

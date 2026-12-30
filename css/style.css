@@ -530,7 +530,7 @@ table.t .btn{vertical-align:middle}
 .todo em{font:600 15px Poppins;min-width:42px;height:34px;padding:0 8px;border-radius:10px;display:grid;place-items:center}
 .todo .red{background:#fbe0da;color:#9c2c14}.todo .amber{background:#fff0bd;color:#6b5000}.todo .grey{background:#e9eee6;color:#3f4b42}
 .todo span{flex:1}.todo b{display:block;font-weight:600}.todo small{color:var(--muted);font-size:13px}.todo svg{width:18px;height:18px;color:#93a094}
-.dhalls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.dhalls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .dhalls button{border:0;background:none;border-radius:12px;padding:8px 4px;cursor:pointer;display:grid;justify-items:center;gap:1px}.dhalls button:hover{background:#f5f8f2}
 .dhalls svg{width:min(118px,100%);margin-bottom:6px}
 .dhalls circle{fill:none;stroke:#e6ece2;stroke-width:11}.dhalls .v{stroke:#2f8a3e;transform:rotate(-90deg);transform-origin:50% 50%}
@@ -645,3 +645,5 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 .paidbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#e9f4e6;border:1px solid #bcd9b6;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:14px}
 .paidbar small{display:block;color:#6b5000;font-size:13px;margin-top:2px}.paidbar .lnk{font-size:13px}
 .tag.pfull{background:#0b5a28;color:#fff}.tag.ppart{background:#d5ead1;color:#0b5a28}
+
+@media (max-width:560px){.dhalls{grid-template-columns:repeat(2,minmax(0,1fr))}}

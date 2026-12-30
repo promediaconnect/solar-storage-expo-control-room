@@ -445,7 +445,7 @@ function brandModal(b, prefill){
       <div class="fcol"><label class="f">Brand name *<input name="name" value="${esc(b.name)}" required placeholder="Shown on the floor plan"></label>
       <label class="f">Company name for documents<input name="company" value="${esc(b.company)}" placeholder="Legal name, e.g. DJDC Pakistan"></label></div></div>`)}
     ${card('Booth', 'More than one group of booths? Separate them with commas.', `<div class="fbooth">
-      <label class="f">Hall<select name="hall">${[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['Other','No booth']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f">Hall<select name="hall">${[...HallMap.HALLS.map(h=>[h,'Hall '+h]),['Other','No booth']].map(([v,l])=>`<option value="${v}" ${b.hall===v?'selected':''}>${l}</option>`).join('')}</select></label>
       <label class="f">Booth numbers<input name="booths" value="${esc(b.booths)}" placeholder="e.g. 25-36, 63-74"></label>
       <label class="f">Area (SQM)<input name="sqm" value="${esc(b.sqm)}" placeholder="auto"></label></div>
       <div id="bchk" class="fnote"></div>
@@ -758,7 +758,7 @@ function viewExhibitors(m){
     <span class="muted small xsum">${l.length} brand${l.length===1?'':'s'} · ${l.reduce((s,b)=>s+boothCount(b),0)} booths${fin()?(t=>` · Total <b title="1 USD = ${usdRate()} PKR">${money(t.pkr)}</b> / <b>${money(t.usd,'USD')}</b>`)(sum2(l.filter(b=>b.status!=='Cancelled'), b=>num(b.amount))):''}</span>
   </div>
   ${open?`<div class="xfil">
-    ${sel('fh',[['1','Hall 1'],['2','Hall 2'],['3','Hall 3'],['none','Not in hall']],f.hall,'All halls')}
+    ${sel('fh',[...HallMap.HALLS.map(h=>[h,'Hall '+h]),['none','Not in hall']],f.hall,'All halls')}
     ${!f.cat||sp?sel('fs',SPONSORS.map(s=>[s,s+' sponsor']),f.sponsor,'All sponsor levels'):''}
     ${sel('fm',[['on','In floor plan'],['off','Not in floor plan']],f.map,'Floor plan: all')}
     ${sel('fst',[['Prospect','Prospect (still talking)'],['Proposed','Proposed (invoice only)'],['Confirmed','Confirmed (payment done)']],f.status,'All statuses')}
@@ -852,7 +852,7 @@ function wireSteps(m, perm){
 function trackerFilters(m, id){
   const f = state.filt;
   return `<div class="filters"><input type="search" id="${id}" placeholder="Search brand…" value="${esc(f.q)}">
-    <select id="th"><option value="">All halls</option>${['1','2','3','Other'].map(h=>`<option value="${h}" ${f.hall===h?'selected':''}>${h==='Other'?'No booth':'Hall '+h}</option>`).join('')}</select>
+    <select id="th"><option value="">All halls</option>${[...HallMap.HALLS,'Other'].map(h=>`<option value="${h}" ${f.hall===h?'selected':''}>${h==='Other'?'No booth':'Hall '+h}</option>`).join('')}</select>
     <select id="ts"><option value="">All brands</option><option value="any" ${f.sponsor==='any'?'selected':''}>Sponsors only</option></select>
     <span class="muted small">Tap an empty box to tick it (date is saved). Tap a ticked box to add a link, note, or untick.</span></div>`;
 }
