@@ -647,3 +647,5 @@ input.frm{background:#f3f6f0;cursor:pointer}input.frm::placeholder{color:var(--i
 .tag.pfull{background:#0b5a28;color:#fff}.tag.ppart{background:#d5ead1;color:#0b5a28}
 
 @media (max-width:560px){.dhalls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tag.st-Paymentdone{background:#0b5a28;color:#fff}
+.fstat button.on[data-st="Payment done"]{border-color:#0b5a28;background:#0b5a28;color:#fff}.fstat button.on[data-st="Payment done"] span{color:#d8ecd9}

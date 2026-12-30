@@ -24,7 +24,7 @@ const DEF = {
   city: ['Lahore','Karachi','Islamabad','Rawalpindi','Faisalabad','Multan'],
   giftItem: ['Diaries','Notebooks','Pens','Mugs','Tumblers','Water bottles','Tote bags','Backpacks','T-shirts','Polo shirts','Caps','Lanyards','Key chains','Power banks','USB drives','Desk organisers','Shields / awards','Gift hampers','Calendars','Umbrellas'],
   giftBrand: ['Logo printed','Logo engraved','Embroidered','Co-branded (brand + expo)','Expo branding only','Plain (no branding)'],
-  giftStatus: ['Prospect','Proposed','Artwork received','Sample approved','In production','Ready','Delivered']
+  giftStatus: ['Artwork received','Sample approved','In production','Ready','Delivered']
 };
 const used = (kind, field, extra=[]) => [...new Set([...(extra||[]), ...Store.all(kind).map(r=>r[field]).filter(Boolean)])];
 const dl = (id, list) => `<datalist id="${id}">${list.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -35,12 +35,24 @@ const brandOptions = sel => A.brands().sort((a,b)=>a.name.localeCompare(b.name))
 const BILL = {'Paid':'Client pays','FOC (free)':'Free','Included in sponsorship':'In sponsorship'};
 const billTag = b => !b ? '' : `<span class="tag ${b==='Paid'?'st-Confirmed':b.startsWith('FOC')?'Planned':'Diamond'}">${esc(BILL[b]||b)}</span>`;
 const cur = r => A.curOf(r);
+// Status of a booking. Until someone picks one it follows the booking: fully received = Payment done, on an invoice = Proposed, else Prospect
+const STAGES = [['Prospect','Still talking'],['Proposed','Invoice sent'],['Confirmed','Client said yes'],['Payment done','Full amount received']];
+const fullyPaid = r => num(r.amount)>0 && num(r.received)>=num(r.amount);
+const stageOf = r => r.stage || (fullyPaid(r) ? 'Payment done' : r.invoiceId ? 'Proposed' : 'Prospect');
+const stageTag = (st, n) => `<span class="tag st-${st.replace(' ','')}">${st}${n?` · ${n}`:''}</span>`;
+const stageTags = list => { const c = STAGES.map(([v])=>[v, list.filter(r=>stageOf(r)===v).length]).filter(x=>x[1]); return c.map(([v,n])=>stageTag(v, c.length>1?n:0)).join(' '); };
+const stageBtns = () => `<div class="fstat" role="group" aria-label="Status">${STAGES.map(([v,h])=>`<button type="button" data-st="${v}"><b>${v}</b><span>${h}</span></button>`).join('')}</div>`;
+const stageCard = r => card('Status', `<input type="hidden" name="stage" value="${esc(r.stage||'')}">${stageBtns()}`);
+const stageOpts = sel => STAGES.map(([v])=>`<option ${sel===v?'selected':''}>${v}</option>`).join('');
+const markStage = (el, v) => $$('[data-st]',el).forEach(x=>{ const on = x.dataset.st===v; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); });
+const onInvoice = r => r.stage==='Prospect' ? 'Proposed' : (r.stage||'');   // an invoice was made: no longer just a prospect
 // totals of a list of bookings, rupees and dollars kept apart: amount, received, balance
 const tot = (list, get) => A.sum2(list.map(r=>({currency:cur(r), a:get(r)})), x=>x.a);
 const show = t => t.p && t.u ? money(t.pkr) : t.u ? money(t.u,'USD') : t.p ? money(t.p) : '';
 const A_ = r => num(r.amount), R_ = r => num(r.received), B_ = r => num(r.amount)-num(r.received);
 const moneyCells = list => { const a = tot(list,A_), r = tot(list,R_), b = tot(list,B_), has = a.pkr || r.pkr, neg = b.p<0 || b.u<0;
-  return `<td class="num">${show(a)}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u),pkr:Math.abs(b.pkr)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
+  const kinds = [...new Set(list.map(x=>x.billing).filter(x=>x && x!=='Paid'))].map(x=>BILL[x]||x);   // given free or part of a sponsorship
+  return `<td class="num">${show(a)}${kinds.map(k=>`<div class="small muted">${esc(k)}</div>`).join('')}</td><td class="num">${show(r) || (has?'<span class="muted">0</span>':'')}</td><td class="num">${!has?'':b.p||b.u?(neg?`<span class="muted">${show({p:Math.abs(b.p),u:Math.abs(b.u),pkr:Math.abs(b.pkr)})} extra</span>`:`<span class="due">${show(b)}</span>`):'<span class="paid">Paid</span>'}</td>`; };
 const MONEYH = '<th class="num">Amount</th><th class="num">Received</th><th class="num">Balance</th>';
 // page summary: how many on the left; amount, received, balance on the right with a bar for what has come in
 const summary = (ic, n, word, facts, list) => { const [a,r,b] = [A_,R_,B_].map(g=>tot(list,g)), pc = a.pkr>0 ? Math.max(0, Math.round(r.pkr/a.pkr*100)) : 0;
@@ -75,6 +87,10 @@ function wireForm(el, r, count){
   const pay = () => { $$('[data-bill]',el).forEach(x=>{ const on = x.dataset.bill===bill.value; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); $('#amtRow',el).hidden = bill.value.startsWith('FOC');
     const free = $('#amtRow',el).hidden, bal = num(a.value)-num(rc.value); $('#balS',el).innerHTML = free || !(num(a.value)||num(rc.value)) ? '' : `<span>Balance</span><b class="${bal>0?'due':bal<0?'due':'paid'}">${bal>0?money(bal,c.value):bal<0?money(-bal,c.value)+' extra received':'Fully paid'}</b>`;
     const n = count ? count() : 1; $('#amtS',el).textContent = n>1 && num(a.value) && !$('#amtRow',el).hidden ? `${money(num(a.value)/n, c.value)} for each one` : ''; };
+  const sg = el.querySelector('[name=stage]'), stage = () => markStage(el, stageOf({stage:sg.value, amount:a.value, received:rc.value, invoiceId:r.invoiceId}));
+  $$('[data-st]',el).forEach(x=> x.onclick = ()=>{ sg.value = x.dataset.st; if(sg.value==='Payment done' && num(a.value) && num(rc.value)<num(a.value)) rc.value = a.value; pay(); stage(); });
+  // status and money stay in step while typing
+  [a,rc].forEach(i=> i.addEventListener('input', ()=>{ const full = fullyPaid({amount:a.value, received:rc.value}); if(full) sg.value = 'Payment done'; else if(sg.value==='Payment done' && num(a.value)) sg.value = 'Confirmed'; stage(); })); stage();
   if(w){ w.oninput = who; who(); }
   $$('[data-bill]',el).forEach(x=> x.onclick = ()=>{ bill.value = x.dataset.bill; if(bill.value.startsWith('FOC')) a.value = rc.value = ''; pay(); });
   $$('[data-step]',el).forEach(x=> x.onclick = ()=>{ const i = x.parentElement.querySelector('input'); i.value = Math.max(1, (num(i.value)||0) + +x.dataset.step); i.dispatchEvent(new Event('input',{bubbles:true})); });
@@ -130,7 +146,7 @@ function clientFor(info, rec){
   const bid = rec.brandId || d.brandId;
   return bid ? {clientType:'brand', brandId:bid, clientName:''} : {clientType:'other', brandId:'', clientName: d.brandName || d.company || ''};
 }
-const FREE = {brandId:'', clientName:'', clientType:'brand', billing:'', amount:'', received:'', from:'', to:'', design:'', invoiceId:'', invLine:'', invoiceNo:''};
+const FREE = {brandId:'', clientName:'', clientType:'brand', billing:'', stage:'', amount:'', received:'', from:'', to:'', design:'', invoiceId:'', invLine:'', invoiceNo:''};
 async function syncInvoice(rec, remove=false){
   if(!rec || rec.type!=='invoice') return {bus:0, ooh:0};
   const d = rec.data||{}, no = d.number||'', lines = remove ? [] : (d.items||[]).map(lineInfo);
@@ -142,13 +158,13 @@ async function syncInvoice(rec, remove=false){
   let nb = 0, no2 = 0;
   // gifting orders are only linked to the invoice, their figures are not changed
   const hasGift = !remove && (d.items||[]).some(it=>it.kind==='gift');
-  for(const r of Store.all('gift')){ if(hasGift && from.has(r.id)){ if(r.invoiceId!==rec.id || r.invoiceNo!==no) await Store.save('gift', {...r, invoiceId:rec.id, invoiceNo:no}, true); } else if(r.invoiceId===rec.id) await letGo('gift', r); }
+  for(const r of Store.all('gift')){ if(hasGift && from.has(r.id)){ if(r.invoiceId!==rec.id || r.invoiceNo!==no) await Store.save('gift', {...r, stage:onInvoice(r), invoiceId:rec.id, invoiceNo:no}, true); } else if(r.invoiceId===rec.id) await letGo('gift', r); }
   // buses: one booking per invoice line
   const myBus = Store.all('bus').filter(r=>r.invoiceId===rec.id);
   for(const [i, info] of lines.entries()){ if(!info || info.kind!=='bus') continue;
     const typed = mine('bus', info), hit = myBus.find(x=>+x.invLine===i), own = hit ? null : typed.find(x=>from.has(x.id)) || typed.find(x=>!info.count || num(x.buses)===info.count);
     const r = hit || (own ? {...own, own:true} : {id:Store.uid(), city:'Lahore'});
-    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', amount: info.amount||r.amount||'', currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no,
+    Object.assign(r, clientFor(info, rec), {buses: String(info.count||r.buses||''), billing: r.billing||'Paid', stage: onInvoice(r), amount: info.amount||r.amount||'', currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no,
       type: r.type || (info.count ? '' : info.text), notes: r.notes || `From invoice ${no}`});
     await Store.save('bus', r, true); nb++;
   }
@@ -160,9 +176,9 @@ async function syncInvoice(rec, remove=false){
     const book = {...clientFor(info, rec), ...(per?{amount: per}:{}), currency: d.currency||'PKR', invoiceId: rec.id, invLine: i, invoiceNo: no};
     for(const r of have.slice(want)){ if(r.own) await letGo('ooh', r); else if(r.placeholder) await Store.remove('ooh', r.id); else { Object.assign(r, FREE); await Store.save('ooh', r, true); } }
     const keep = have.slice(0, want);
-    for(const r of keep){ Object.assign(r, book, {billing:r.billing||'Paid'}); await Store.save('ooh', r, true); }
+    for(const r of keep){ Object.assign(r, book, {billing:r.billing||'Paid', stage:onInvoice(r)}); await Store.save('ooh', r, true); }
     let need = want - keep.length;
-    for(const r of mine('ooh', info).sort((a,b)=>from.has(b.id)-from.has(a.id))){ if(need<=0) break; await Store.save('ooh', {...r, ...book, billing:r.billing||'Paid', own:true}, true); need--; }
+    for(const r of mine('ooh', info).sort((a,b)=>from.has(b.id)-from.has(a.id))){ if(need<=0) break; await Store.save('ooh', {...r, ...book, billing:r.billing||'Paid', stage:onInvoice(r), own:true}, true); need--; }
     for(const r of Store.all('ooh').filter(r=>!isBooked(r) && !r.placeholder).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''),undefined,{numeric:true}))){
       if(need<=0) break; Object.assign(r, book, {billing:'Paid'}); await Store.save('ooh', r, true); need--; }
     for(let k=0; k<need; k++){ const n = keep.length + (want - keep.length - need) + k + 1;
@@ -189,7 +205,7 @@ function siteModal(site, pre){
     whoCard(r, true) + (isNew ? card('How many billboards?', `${stepper('count','1','Number of billboards')}
       <label class="f">Where are they? One location per line. Leave empty if not decided yet.<textarea id="locs" style="min-height:64px" placeholder="Mall Road near Charing Cross&#10;Canal Road near Thokar"></textarea></label>`)
       : card('Where is it?', `<input name="location" aria-label="Location" value="${esc(noLoc(r)?'':r.location)}" placeholder="Not decided yet. Write the location here">`))
-    + payCard(r, isNew ? 'Total amount for all of them' : 'Amount for this billboard')
+    + stageCard(r) + payCard(r, isNew ? 'Total amount for all of them' : 'Amount for this billboard')
     + moreCard(r, `${isNew?'':`<label class="f">Site code<input name="code" value="${esc(r.code||'')}"></label>`}${lst('city','City',used('ooh','city',DEF.city))}${lst('type','Type',used('ooh','type',DEF.oohType),'choose or type')}${lst('size','Size',used('ooh','size',DEF.oohSize),'e.g. 20 x 10 ft')}
       ${lst('light','Lighting',used('ooh','light',DEF.oohLight))}<label class="f">Faces / sides<input name="faces" value="${esc(r.faces||'')}" inputmode="numeric" placeholder="1"></label>
       <label class="f">Google Maps link<input name="mapLink" value="${esc(r.mapLink||'')}" placeholder="https://maps.google.com/…"></label><label class="f">Site photo (link)<input name="photo" value="${esc(r.photo||'')}" placeholder="https://"></label>`, 'oohCols'),
@@ -202,9 +218,9 @@ function siteModal(site, pre){
         e.target.disabled = true; const n = cnt(), locs = lo.value.split('\n').map(x=>x.trim()).filter(Boolean), tot = num(r.amount), per = tot ? Math.floor(tot/n) : 0, parts = Array.from({length:n},(_,i)=> tot ? (i ? per : tot-per*(n-1)) : 0), got = spread(num(r.received), parts); delete r.count;
         if(!isBooked(r) && !locs.length){ e.target.disabled = false; toast('Write who it is for, or at least one location'); return; }
         const top = Math.max(0, ...Store.all('ooh').map(x=>+(String(x.code||'').match(/^SITE-(\d+)$/)||[])[1]||0));
-        for(let i=0;i<n;i++) await Store.save('ooh', {...structuredClone(r), id:Store.uid(), code:'SITE-'+String(top+i+1).padStart(3,'0'), location:locs[i]||NOLOC, amount: tot ? String(parts[i]) : '', received: got[i] ? String(got[i]) : '', billing:isBooked(r)?r.billing:''}, i<n-1);
+        for(let i=0;i<n;i++) await Store.save('ooh', {...structuredClone(r), id:Store.uid(), code:'SITE-'+String(top+i+1).padStart(3,'0'), location:locs[i]||NOLOC, amount: tot ? String(parts[i]) : '', received: got[i] ? String(got[i]) : '', billing:isBooked(r)?r.billing:'', stage:isBooked(r)?r.stage:''}, i<n-1);
         close(); toast(`${n} billboard${n>1?'s':''} saved`); });
-      $('#free',el)?.addEventListener('click', async ()=>{ Object.assign(r, {brandId:'', clientName:'', clientType:'brand', billing:'', amount:'', received:'', from:'', to:'', design:''}); await Store.save('ooh', r); close(); toast('Client removed. The site is available again'); });
+      $('#free',el)?.addEventListener('click', async ()=>{ Object.assign(r, {brandId:'', clientName:'', clientType:'brand', billing:'', stage:'', amount:'', received:'', from:'', to:'', design:''}); await Store.save('ooh', r); close(); toast('Client removed. The site is available again'); });
       $('#del',el)?.addEventListener('click', async ()=>{ if(await confirmBox('Delete this billboard?')){ await Store.remove('ooh', r.id); close(); } });
     }});
 }
@@ -261,8 +277,8 @@ function importModal(){
 function viewOOH(m){
   const st = A.state; const f = st.ooh ||= {q:'', status:'', type:'', city:'', client:'', sel:new Set()}, view = st.oohView || 'client';
   const all = Store.all('ooh').sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), undefined, {numeric:true}) || String(a.location||'').localeCompare(String(b.location||'')));
-  const q = f.q.toLowerCase();
-  const list = all.filter(r=> (!f.status || (f.status==='booked')===isBooked(r)) && (!f.type||r.type===f.type) && (!f.city||r.city===f.city)
+  const q = f.q.toLowerCase(); if(view==='client'){ f.type = f.city = ''; if(['available','booked'].includes(f.status)) f.status = ''; }
+  const list = all.filter(r=> (!f.status || (f.status==='available' ? !isBooked(r) : isBooked(r) && (f.status==='booked' || stageOf(r)===f.status))) && (!f.type||r.type===f.type) && (!f.city||r.city===f.city)
     && (!f.client || (f.client==='__other' ? r.clientType==='other' && isBooked(r) : r.brandId===f.client))
     && (!q || `${r.code} ${r.location} ${r.city} ${r.type} ${r.size} ${clientName(r)} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const booked = all.filter(isBooked), foc = booked.filter(r=>(r.billing||'').startsWith('FOC'));
@@ -270,28 +286,28 @@ function viewOOH(m){
   // per-client summary
   const byClient = {}; booked.forEach(r=>{ const k = r.clientType==='other' ? 'o:'+r.clientName : 'b:'+r.brandId; (byClient[k] ||= {name:clientName(r), brandId:r.brandId, sites:[], amount:0, cur:cur(r)}); byClient[k].sites.push(r); byClient[k].amount += num(r.amount); });
   const clients = Object.values(byClient).sort((a,b)=>b.sites.length-a.sites.length);
-  const open = all.filter(r=>isBooked(r) && noLoc(r)).length, cl = clients.filter(c=>!q || `${c.name} ${c.sites.map(x=>x.location).join(' ')}`.toLowerCase().includes(q));
+  const open = all.filter(r=>isBooked(r) && noLoc(r)).length, cl = clients.filter(c=>(!f.status || c.sites.some(r=>stageOf(r)===f.status))).filter(c=>!q || `${c.name} ${c.sites.map(x=>x.location).join(' ')}`.toLowerCase().includes(q));
   m.innerHTML = A.topbar('OOH / Billboards', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="imp">Import a list (Excel)</button><button id="bulk">Paste many sites</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add billboards</button>`:'')) +
   summary('board', booked.length, `billboard${booked.length===1?'':'s'} booked`, `${clients.length} client${clients.length===1?'':'s'} · ${foc.length} given free`, booked) + `
   <div class="xtabs"><button data-ov="client" class="${view==='client'?'on':''}">By client <em>${clients.length}</em></button><button data-ov="site" class="${view==='site'?'on':''}">All sites <em>${all.length}</em></button></div>
   <div class="xbar"><input type="search" id="q" placeholder="Search client or location" value="${esc(f.q)}">
-    ${view==='site'?`<select id="fs" aria-label="Status"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>Booked</option></select>
+    ${view==='site'?`<select id="fs" aria-label="Status"><option value="">All sites</option><option value="available" ${f.status==='available'?'selected':''}>Available</option><option value="booked" ${f.status==='booked'?'selected':''}>All booked</option>${stageOpts(f.status)}</select>
     ${some(all,'type')?`<select id="ft" aria-label="Type"><option value="">All types</option>${used('ooh','type').map(t=>`<option ${f.type===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
-    ${used('ooh','city').length>1?`<select id="fc" aria-label="City"><option value="">All cities</option>${used('ooh','city').map(t=>`<option ${f.city===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}`:''}
+    ${used('ooh','city').length>1?`<select id="fc" aria-label="City"><option value="">All cities</option>${used('ooh','city').map(t=>`<option ${f.city===t?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}`:`<select id="fs" aria-label="Status"><option value="">All statuses</option>${stageOpts(f.status)}</select>`}
     ${open?`<span class="warn small">${open} billboard${open>1?'s have':' has'} no location yet</span>`:''}</div>
-  ${view==='client' ? `<div class="tbl-wrap"><table class="t xt oc"><thead><tr><th>Client</th><th>Billboards</th><th>Locations</th><th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
-    ${cl.map(c=>{ const i = clients.indexOf(c), w = c.sites.filter(x=>!noLoc(x)), left = c.sites.length-w.length; return `<tr data-c="${i}" style="cursor:pointer"><td class="bname">${esc(c.name)}</td><td><b>${c.sites.length}</b></td><td>${w.slice(0,2).map(x=>esc(x.location)).join('<br>')}${w.length>2?`<br>+ ${w.length-2} more`:''}${left?`<div class="muted">${w.length?left+' not':'Not'} decided yet</div>`:''}</td><td>${[...new Set(c.sites.map(x=>x.billing).filter(Boolean))].map(billTag).join(' ')}</td>${moneyCells(c.sites)}
+  ${view==='client' ? `<div class="tbl-wrap"><table class="t xt oc"><thead><tr><th>Client</th><th>Billboards</th><th>Locations</th><th>Status</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
+    ${cl.map(c=>{ const i = clients.indexOf(c), w = c.sites.filter(x=>!noLoc(x)), left = c.sites.length-w.length; return `<tr data-c="${i}" style="cursor:pointer"><td class="bname">${esc(c.name)}</td><td><b>${c.sites.length}</b></td><td>${w.slice(0,2).map(x=>esc(x.location)).join('<br>')}${w.length>2?`<br>+ ${w.length-2} more`:''}${left?`<div class="muted">${w.length?left+' not':'Not'} decided yet</div>`:''}</td><td>${stageTags(c.sites)}</td>${moneyCells(c.sites)}
       <td class="num" onclick="event.stopPropagation()">${invCell(c.sites, i)}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty">No billboards booked yet.</div></td></tr>'}</tbody></table></div>`
-  : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${ed?'<th><input type="checkbox" id="selall" aria-label="Select all"></th>':''}<th>Location</th><th>Client</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'size')?'<th>Size</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th>${MONEYH}</tr></thead><tbody>
+  : `<div class="tbl-wrap"><table class="t xt"><thead><tr>${ed?'<th><input type="checkbox" id="selall" aria-label="Select all"></th>':''}<th>Location</th><th>Client</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'size')?'<th>Size</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Status</th>${MONEYH}</tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer">${ed?`<td onclick="event.stopPropagation()"><input type="checkbox" data-sel="${esc(r.id)}" aria-label="Select" ${f.sel.has(r.id)?'checked':''}></td>`:''}
     <td>${noLoc(r)?'<span class="muted">Not decided yet</span>':`<b>${esc(r.location)}</b>`}${safeUrl(r.mapLink)?` <a class="small" href="${esc(safeUrl(r.mapLink))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">map</a>`:''}<div class="small muted">${esc([r.code,r.city].filter(Boolean).join(' · '))}</div></td>
     <td>${isBooked(r)?`<span class="bname">${esc(clientName(r))}</span>`:'<span class="tag st-Confirmed">Available</span>'}</td>${some(list,'type')?`<td>${esc(r.type||'')}</td>`:''}${some(list,'size')?`<td style="white-space:nowrap">${esc(r.size||'')}</td>`:''}
-    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${billTag(r.billing)}</td>${moneyCells([r])}</tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No sites match.</div></td></tr>`}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${isBooked(r)?stageTag(stageOf(r)):''}</td>${moneyCells([r])}</tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No sites match.</div></td></tr>`}
   </tbody></table></div><div id="oselbar"></div>`}`;
   A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   const rer = id => { const pos = $('#'+id,m)?.selectionStart; A.render(); const i = $('#'+id); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch(_){} } };
   $('#q',m).oninput = e=>{ f.q = e.target.value; rer('q'); };
-  if(view==='client') f.status = f.type = f.city = ''; f.client = '';
+  f.client = '';
   [['fs','status'],['ft','type'],['fc','city']].forEach(([id,k])=> $('#'+id,m) && ($('#'+id,m).onchange = e=>{ f[k] = e.target.value; A.render(); }));
   $$('[data-ov]',m).forEach(b=> b.onclick = ()=>{ st.oohView = b.dataset.ov; f.sel.clear(); A.render(); });
   $$('tr[data-c]',m).forEach(tr=> tr.onclick = ()=>{ const c = clients[+tr.dataset.c]; window.Bookings.open('ooh', c.sites, c.name, c.brandId?{brandId:c.brandId}:{clientType:'other', clientName:c.name}); });
@@ -301,7 +317,7 @@ function viewOOH(m){
   $('#imp',m) && ($('#imp',m).onclick = importModal);
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('oohCols','OOH columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({'Site code':r.code||'', Location:r.location||'', City:r.city||'', Type:r.type||'', Size:r.size||'', Faces:r.faces||'', Lighting:r.light||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?'Booked':'Available', 'Booked by':clientName(r), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'',
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:isBooked(r)?stageOf(r):'Available', 'Booked by':clientName(r), 'Who pays':BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'',
     'Design status':r.design||'', 'Design file':r.designLink||'', 'Map link':r.mapLink||'', Notes:r.notes||''})), 'OOH sites', `Solar-Storage-2027-OOH-sites.xlsx`);
   wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(clients[+b.dataset.inv].sites[0], 'ooh'));
   // select several available sites and book them together
@@ -309,8 +325,8 @@ function viewOOH(m){
     if(!ids.length){ el.innerHTML=''; return; }
     el.innerHTML = `<div class="selbar"><b>${ids.length} site${ids.length>1?'s':''} selected</b><span class="spacer"></span><button class="btn sun sm" id="bk">Book for…</button><button class="btn sm" id="fr">Mark available</button><button class="btn sm" id="sc">Clear</button></div>`;
     $('#sc',el).onclick = ()=>{ f.sel.clear(); A.render(); };
-    $('#fr',el).onclick = async ()=>{ for(const id of ids){ const r = Store.get('ooh',id); Object.assign(r,{brandId:'',clientName:'',clientType:'brand',billing:'',amount:'',received:'',from:'',to:'',design:''}); await Store.save('ooh', r, true); } f.sel.clear(); A.render(); toast('Sites marked available'); };
-    $('#bk',el).onclick = ()=> modal({title:`Book ${ids.length} billboard${ids.length>1?'s':''}`, body: whoCard({}) + payCard({}, 'Total amount for all of them'), foot:`<button class="btn pri" id="ok">Book</button>`,
+    $('#fr',el).onclick = async ()=>{ for(const id of ids){ const r = Store.get('ooh',id); Object.assign(r,{brandId:'',clientName:'',clientType:'brand',billing:'',stage:'',amount:'',received:'',from:'',to:'',design:''}); await Store.save('ooh', r, true); } f.sel.clear(); A.render(); toast('Sites marked available'); };
+    $('#bk',el).onclick = ()=> modal({title:`Book ${ids.length} billboard${ids.length>1?'s':''}`, body: whoCard({}) + stageCard({}) + payCard({}, 'Total amount for all of them'), foot:`<button class="btn pri" id="ok">Book</button>`,
       onMount(mel, close){ wireForm(mel, {}, ()=>ids.length);
         $('#ok',mel).onclick = async ()=>{ const b = readForm(mel, {}); if(!b.brandId && !b.clientName){ toast('Write who they are for'); return; } const tot = num(b.amount), per = Math.floor(tot/ids.length), parts = ids.map((_,i)=> tot ? (i ? per : tot-per*(ids.length-1)) : 0), got = spread(num(b.received), parts);
           for(const [i,id] of ids.entries()) await Store.save('ooh', {...Store.get('ooh',id), ...b, amount: tot ? String(parts[i]) : '', received: got[i] ? String(got[i]) : ''}, true);
@@ -325,15 +341,17 @@ function viewOOH(m){
 function listModal(kind, ids, name, pre){
   const rows = () => ids.map(id=>Store.get(kind,id)).filter(Boolean), l = rows(), ed = A.can('ooh'), edit = {bus:busModal, ooh:siteModal, gift:giftModal}[kind], word = {bus:'Buses', ooh:'Billboards', gift:'Gifting'}[kind];
   const one = new Set(l.map(cur)).size===1, c0 = one ? cur(l[0]) : '', total = l.reduce((t,r)=>t+A_(r),0), got0 = l.reduce((t,r)=>t+R_(r),0), pay = one && (total||got0);
-  modal({title:`${name} · ${word}`, body:`${pay?`<div class="lpay"><div><span>Amount</span><b>${money(total,c0)}</b></div><label class="f">Received so far<input id="lrec" value="${got0||''}" inputmode="decimal" placeholder="0" ${ed?'':'disabled'}></label><div><span>Balance</span><b id="lbal"></b></div></div>`:''}${kind==='ooh'&&ed?'<p class="small muted" style="margin:0">Write the locations here, then Save.</p>':''}<div class="blist">${l.map((r,i)=>`<div><span class="bn">${i+1}</span>${kind==='ooh'?`<input data-loc="${esc(r.id)}" aria-label="Location of billboard ${i+1}" value="${esc(noLoc(r)?'':r.location)}" placeholder="Location not decided yet" ${ed?'':'disabled'}>`:`<b>${kind==='bus'?`${esc(r.buses||'?')} buses`:`${esc(r.qty||'')} ${esc(r.item||'items')}`}</b>`}<span class="ba">${A_(r)?money(r.amount,cur(r)):billTag(r.billing)}</span><button class="btn sm" data-e="${esc(r.id)}">${ed?'Edit':'Open'}</button></div>`).join('')}</div>`,
+  let pick = '', all0 = new Set(l.map(stageOf)); modal({title:`${name} · ${word}`, body:`${stageBtns()}${all0.size>1?`<p class="small muted" style="margin:0">Now: ${stageTags(l)} Pick one to set it for all of them.</p>`:''}${pay?`<div class="lpay"><div><span>Amount</span><b>${money(total,c0)}</b></div><label class="f">Received so far<input id="lrec" value="${got0||''}" inputmode="decimal" placeholder="0" ${ed?'':'disabled'}></label><div><span>Balance</span><b id="lbal"></b></div></div>`:''}${kind==='ooh'&&ed?'<p class="small muted" style="margin:0">Write the locations here, then Save.</p>':''}<div class="blist">${l.map((r,i)=>`<div><span class="bn">${i+1}</span>${kind==='ooh'?`<input data-loc="${esc(r.id)}" aria-label="Location of billboard ${i+1}" value="${esc(noLoc(r)?'':r.location)}" placeholder="Location not decided yet" ${ed?'':'disabled'}>`:`<b>${kind==='bus'?`${esc(r.buses||'?')} buses`:`${esc(r.qty||'')} ${esc(r.item||'items')}`}</b>`}${all0.size>1?stageTag(stageOf(r)):''}<span class="ba">${A_(r)?money(r.amount,cur(r)):billTag(r.billing)}</span><button class="btn sm" data-e="${esc(r.id)}">${ed?'Edit':'Open'}</button></div>`).join('')}</div>`,
     foot: ed ? `<button class="btn left" id="addm">${icon('plus')}Add more</button><button class="btn pri" id="ok">Save</button>` : '',
     onMount(el, close){
-      const rec = $('#lrec',el), bal = () => { if(!rec) return; const x = total-num(rec.value), b = $('#lbal',el); b.textContent = x>0 ? money(x,c0) : x<0 ? money(-x,c0)+' extra' : 'Fully paid'; b.className = x ? 'due' : 'paid'; }; if(rec){ rec.oninput = bal; bal(); }
+      const rec = $('#lrec',el), bal = () => { if(!rec) return; const x = total-num(rec.value), b = $('#lbal',el); b.textContent = x>0 ? money(x,c0) : x<0 ? money(-x,c0)+' extra' : 'Fully paid'; b.className = x ? 'due' : 'paid'; }; const now = all0.size===1 ? [...all0][0] : ''; markStage(el, now); if(!ed) lock(el);
+      if(rec){ rec.oninput = ()=>{ bal(); if(total && num(rec.value)>=total) pick = 'Payment done'; else if((pick||now)==='Payment done') pick = 'Confirmed'; else if(num(rec.value)===got0 && pick==='Payment done') pick = ''; markStage(el, pick||now); }; bal(); }
+      $$('[data-st]',el).forEach(x=> x.onclick = ()=>{ pick = x.dataset.st; if(rec && pick==='Payment done' && total && num(rec.value)<total){ rec.value = total; bal(); } markStage(el, pick); });
       $$('[data-e]',el).forEach(b=> b.onclick = ()=>{ close(); edit(Store.get(kind, b.dataset.e)); });
       $('#addm',el) && ($('#addm',el).onclick = ()=>{ close(); edit(null, pre); });
       $('#ok',el) && ($('#ok',el).onclick = async ()=>{ let n = 0; const paid = rec && num(rec.value)!==got0, share = paid ? spread(num(rec.value), l.map(A_)) : [];
         for(const [i,r0] of l.entries()){ const r = Store.get(kind, r0.id); if(!r) continue; const up = {}, li = [...$$('[data-loc]',el)].find(x=>x.dataset.loc===r.id);
-          if(li && r.location!==(li.value.trim()||NOLOC)) up.location = li.value.trim()||NOLOC; if(paid && share[i]!==R_(r)) up.received = share[i] ? String(share[i]) : '';
+          if(li && r.location!==(li.value.trim()||NOLOC)) up.location = li.value.trim()||NOLOC; if(paid && share[i]!==R_(r)) up.received = share[i] ? String(share[i]) : ''; if(pick && r.stage!==pick) up.stage = pick;
           if(Object.keys(up).length){ await Store.save(kind, {...r, ...up}, true); n++; } }
         close(); A.render(); toast(n?'Saved':'Nothing changed'); });
     }});
@@ -373,7 +391,7 @@ function busModal(bus, pre){
   const isNew = !bus; const r = bus ? structuredClone(bus) : {id:Store.uid(), clientType:'brand', buses:'3', city:'Lahore', ...(pre||{})};
   const ed = A.can('ooh');
   modal({title: isNew ? 'Add buses' : 'Buses · '+clientName(r), body:
-    whoCard(r) + card('How many buses?', stepper('buses', r.buses, 'Number of buses')) + payCard(r, 'Total amount for these buses')
+    whoCard(r) + card('How many buses?', stepper('buses', r.buses, 'Number of buses')) + stageCard(r) + payCard(r, 'Total amount for these buses')
     + moreCard(r, `<label class="f">City<input name="city" list="dl-bcity" value="${esc(r.city||'')}">${dl('dl-bcity', used('bus','city',DEF.city))}</label>
       <label class="f">Branding type<input name="type" list="dl-btype" value="${esc(r.type||'')}" placeholder="choose or type">${dl('dl-btype', used('bus','type',DEF.busType))}</label>
       <label class="f">Route<input name="route" value="${esc(r.route||'')}" placeholder="e.g. Metro / Orange Line"></label>
@@ -386,42 +404,42 @@ function busModal(bus, pre){
     }});
 }
 function viewBuses(m){
-  const f = A.state.bus ||= {q:'', billing:''};
+  const f = A.state.bus ||= {q:'', stage:''};
   const all = Store.all('bus').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
   const q = f.q.toLowerCase();
-  const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!q || `${clientName(r)} ${r.type} ${r.city} ${r.route} ${r.busNos} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
+  const list = all.filter(r=> (!f.stage || stageOf(r)===f.stage) && (!q || `${clientName(r)} ${r.type} ${r.city} ${r.route} ${r.busNos} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const total = all.reduce((t,r)=>t+num(r.buses),0), foc = all.filter(r=>(r.billing||'').startsWith('FOC')).reduce((t,r)=>t+num(r.buses),0);
   const xc = cols('busCols'), ed = A.can('ooh');
   m.innerHTML = A.topbar('Buses', menu(`<button id="xls">Download Excel</button>${ed?`<button id="syncinv">Update from invoices</button><button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add buses</button>`:'')) +
   summary('bus', total, `bus${total===1?'':'es'} booked`, (n=>`${n} client${n===1?'':'s'} · ${foc} given free`)(new Set(all.map(clientName)).size), all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client" value="${esc(f.q)}">
-    <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select>
+    <select id="fb" aria-label="Status"><option value="">All statuses</option>${stageOpts(f.stage)}</select>
     <span class="muted small">${list.reduce((t,r)=>t+num(r.buses),0)} buses</span></div>
-  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Buses</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'route')?'<th>Route</th>':''}${some(list,'busNos')?'<th>Bus numbers</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Buses</th>${some(list,'type')?'<th>Type</th>':''}${some(list,'route')?'<th>Route</th>':''}${some(list,'busNos')?'<th>Bus numbers</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}${some(list,'from')?'<th>Dates</th>':''}${some(list,'design')?'<th>Design</th>':''}<th>Status</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${esc(r.buses||'')}</b> <span class="muted">${esc(r.city||'')}</span></td>${some(list,'type')?`<td>${esc(r.type||'')}</td>`:''}${some(list,'route')?`<td>${esc(r.route||'')}</td>`:''}${some(list,'busNos')?`<td>${esc(r.busNos||'')}</td>`:''}
-    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${billTag(r.billing)}</td>${moneyCells([r])}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}${some(list,'from')?`<td style="white-space:nowrap">${r.from?esc(fmtShort(r.from)):''}${r.to?' – '+esc(fmtShort(r.to)):''}</td>`:''}${some(list,'design')?`<td>${designTag(r.design)}</td>`:''}<td>${stageTag(stageOf(r))}</td>${moneyCells([r])}
     <td class="num" onclick="event.stopPropagation()">${invCell([r], r.id)}</td></tr>`).join('') || `<tr><td colspan="${12+xc.length}"><div class="empty">No bus bookings here.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m); $('#syncinv',m) && ($('#syncinv',m).onclick = syncAll);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
-  $('#fb',m).onchange = e=>{ f.billing = e.target.value; A.render(); };
+  $('#fb',m).onchange = e=>{ f.stage = e.target.value; A.render(); };
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> busModal(Store.get('bus', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> busModal());
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('busCols','Bus columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Buses:num(r.buses)||'', Type:r.type||'', City:r.city||'', Route:r.route||'', 'Bus numbers':r.busNos||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'', 'Design status':r.design||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Buses', 'Solar-Storage-2027-Buses.xlsx');
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:stageOf(r), 'Who pays':BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', From:r.from||'', To:r.to||'', 'Design status':r.design||'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Buses', 'Solar-Storage-2027-Buses.xlsx');
   wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(Store.get('bus', b.dataset.inv), 'bus'));
 }
 
 // ---------- Gifting: corporate gifts & branded giveaways for exhibitors, sponsors or other clients ----------
 function giftModal(gift, pre){
-  const isNew = !gift; const r = gift ? structuredClone(gift) : {id:Store.uid(), clientType:'brand', qty:'', status:'Proposed', ...(pre||{})};
+  const isNew = !gift; const r = gift ? structuredClone(gift) : {id:Store.uid(), clientType:'brand', qty:'', ...(pre||{})};
   const ed = A.can('ooh');
   modal({title: isNew ? 'Add gifting' : 'Gifting · '+clientName(r), body:
     whoCard(r) + card('What and how many?', `<div class="grid3"><label class="f">Item<input name="item" list="dl-gitem" value="${esc(r.item||'')}" placeholder="choose or type">${dl('dl-gitem', used('gift','item',DEF.giftItem))}</label>
       <label class="f">Quantity<input name="qty" value="${esc(r.qty||'')}" inputmode="numeric" placeholder="100"></label><label class="f">Price for one<input name="unit" value="${esc(r.unit||'')}" inputmode="decimal" placeholder="e.g. 850"></label></div>`)
-    + payCard(r, 'Total amount')
-    + moreCard(r, `<label class="f">Order status<input name="status" list="dl-gstat" value="${esc(r.status||'')}">${dl('dl-gstat', DEF.giftStatus)}</label><label class="f">Delivery date<input type="date" name="delivery" value="${esc(r.delivery||'')}"></label>
+    + stageCard(r) + payCard(r, 'Total amount')
+    + moreCard(r, `<label class="f">Order progress<input name="status" list="dl-gstat" value="${esc(r.status||'')}">${dl('dl-gstat', DEF.giftStatus)}</label><label class="f">Delivery date<input type="date" name="delivery" value="${esc(r.delivery||'')}"></label>
       <label class="f">Branding<input name="branding" list="dl-gbrand" value="${esc(r.branding||'')}" placeholder="choose or type">${dl('dl-gbrand', used('gift','branding',DEF.giftBrand))}</label><label class="f">Specs (colour, size, material)<input name="specs" value="${esc(r.specs||'')}"></label>`, 'giftCols'),
     foot: ed ? `${isNew?'':`<button class="btn danger left" id="del">${icon('trash')}Delete</button>`}<button class="btn pri" id="ok">Save</button>` : '',
     onMount(el, close){
@@ -435,32 +453,30 @@ function giftModal(gift, pre){
     }});
 }
 function viewGifting(m){
-  const f = A.state.gift ||= {q:'', status:'', billing:''};
+  const f = A.state.gift ||= {q:'', stage:''};
   const all = Store.all('gift').sort((a,b)=>clientName(a).localeCompare(clientName(b)));
   const q = f.q.toLowerCase();
-  const list = all.filter(r=> (!f.billing || (r.billing||'')===f.billing) && (!f.status || (r.status||'')===f.status) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
+  const list = all.filter(r=> (!f.stage || stageOf(r)===f.stage) && (!q || `${clientName(r)} ${r.item} ${r.branding} ${r.specs} ${Object.values(r.extra||{}).join(' ')}`.toLowerCase().includes(q)));
   const units = all.reduce((t,r)=>t+num(r.qty),0), xc = cols('giftCols'), ed = A.can('ooh');
   const delivered = all.filter(r=>r.status==='Delivered').reduce((t,r)=>t+num(r.qty),0);
-  const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':st==='Proposed'||st==='Prospect'?'st-Lead':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
+  const stTag = st => st ? `<span class="tag ${st==='Delivered'?'st-Confirmed':'st-Booked'}">${esc(st)}</span>` : '<span class="muted small">—</span>';
   m.innerHTML = A.topbar('Gifting', menu(`<button id="xls">Download Excel</button>${ed?`<button id="cols">Add my own columns</button>`:''}`)+(ed?`<button class="btn pri" id="add">${icon('plus')}Add gifting</button>`:'')) +
   summary('gift', units.toLocaleString(), `gift item${units===1?'':'s'}`, (n=>`${n} client${n===1?'':'s'} · ${delivered.toLocaleString()} delivered`)(new Set(all.map(clientName)).size), all) + `
   <div class="xbar"><input type="search" id="q" placeholder="Search client or item" value="${esc(f.q)}">
-    <select id="fs" aria-label="Status"><option value="">All statuses</option>${[...new Set([...DEF.giftStatus, ...all.map(r=>r.status).filter(Boolean)])].map(x=>`<option ${f.status===x?'selected':''}>${esc(x)}</option>`).join('')}</select>
-    <select id="fb" aria-label="Who pays"><option value="">All payments</option>${BILLING.map(b=>`<option value="${b}" ${f.billing===b?'selected':''}>${BILL[b]}</option>`).join('')}</select></div>
-  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'delivery')?'<th>Delivery</th>':''}<th>Payment</th>${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
+    <select id="fb" aria-label="Status"><option value="">All statuses</option>${stageOpts(f.stage)}</select></div>
+  <div class="tbl-wrap"><table class="t xt"><thead><tr><th>Client</th><th>Gift</th>${some(list,'branding')?'<th>Branding</th>':''}${xc.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${some(list,'status')?'<th>Progress</th>':''}${some(list,'delivery')?'<th>Delivery</th>':''}${MONEYH}<th class="num">Invoice</th></tr></thead><tbody>
   ${list.map(r=>`<tr data-id="${esc(r.id)}" style="cursor:pointer"><td><span class="bname">${esc(clientName(r))}</span></td><td><b>${r.qty?num(r.qty).toLocaleString():''}</b> ${esc(r.item||'items')}${r.specs?`<div class="small muted">${esc(r.specs)}</div>`:''}</td>${some(list,'branding')?`<td>${esc(r.branding||'')}</td>`:''}
-    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stTag(r.status)}</td>${some(list,'delivery')?`<td>${r.delivery?esc(fmtShort(r.delivery)):''}</td>`:''}<td>${billTag(r.billing)}</td>${moneyCells([r])}
+    ${xc.map(c=>`<td>${esc(r.extra?.[c]||'')}</td>`).join('')}<td>${stageTag(stageOf(r))}</td>${some(list,'status')?`<td>${stTag(r.status)}</td>`:''}${some(list,'delivery')?`<td>${r.delivery?esc(fmtShort(r.delivery)):''}</td>`:''}${moneyCells([r])}
     <td class="num" onclick="event.stopPropagation()">${invCell([r], r.id)}</td></tr>`).join('') || `<tr><td colspan="${10+xc.length}"><div class="empty">No gifting yet.</div></td></tr>`}
   </tbody></table></div>`;
   A.wireTop(m);
   $('#q',m).oninput = e=>{ f.q = e.target.value; const p = e.target.selectionStart; A.render(); const i=$('#q'); i.focus(); try{i.setSelectionRange(p,p)}catch(_){} };
-  $('#fs',m).onchange = e=>{ f.status = e.target.value; A.render(); };
-  $('#fb',m).onchange = e=>{ f.billing = e.target.value; A.render(); };
+  $('#fb',m).onchange = e=>{ f.stage = e.target.value; A.render(); };
   $$('tbody tr[data-id]',m).forEach(tr=> tr.onclick = ()=> giftModal(Store.get('gift', tr.dataset.id)));
   $('#add',m) && ($('#add',m).onclick = ()=> giftModal());
   $('#cols',m) && ($('#cols',m).onclick = ()=> columnsModal('giftCols','Gifting columns'));
   $('#xls',m).onclick = ()=> exportXlsx(list.map(r=>({Client:clientName(r), 'Client type':r.clientType==='other'?'Other client':'Exhibitor / sponsor', Item:r.item||'', Quantity:num(r.qty)||'', 'Unit price':num(r.unit)||'', Branding:r.branding||'', Specs:r.specs||'',
-    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:r.status||'', Delivery:r.delivery||'', Payment:BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
+    ...Object.fromEntries(xc.map(c=>[c, r.extra?.[c]||''])), Status:stageOf(r), Progress:r.status||'', Delivery:r.delivery||'', 'Who pays':BILL[r.billing]||r.billing||'', Amount:num(r.amount)||'', Received:num(r.received)||'', Balance:num(r.amount)||num(r.received)?B_(r):'', Currency:num(r.amount)?cur(r):'', 'Design file':r.designLink||'', Notes:r.notes||''})), 'Gifting', 'Solar-Storage-2027-Gifting.xlsx');
   wireSee(m); $$('[data-inv]',m).forEach(b=> b.onclick = ()=> makeInvoice(Store.get('gift', b.dataset.inv), 'gift'));
 }
 })();
